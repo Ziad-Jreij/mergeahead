@@ -1,0 +1,46 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Ahead: sync server",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/server/index.js",
+      "envFile": "${workspaceFolder}/.env",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Ahead: connector (alice)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/connector/index.js",
+      "args": ["/tmp/aheaddemo/alice", "alice", "team-project"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Ahead: connector (bob)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/connector/index.js",
+      "args": ["/tmp/aheaddemo/bob", "bob", "team-project"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Ahead: e2e test",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/test-e2e.js",
+      "console": "integratedTerminal"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Ahead: full demo (server + 2 connectors)",
+      "configurations": [
+        "Ahead: sync server",
+        "Ahead: connector (alice)",
+        "Ahead: connector (bob)"
+      ]
+    }
+  ]
+}

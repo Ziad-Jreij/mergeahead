@@ -1,0 +1,167 @@
+// Pure git helpers. No sockets, no watchers — just shell out to git and parse.
+// Keeping this side-effect-free (beyond the git read itself) makes it testable.
+
+import { execFile } from "child_process";
+import { promisify } from "util";
+
+const run = promisify(execFile);
+
+async function git(repoPath, args) {
+  const { stdout } = await run("git", args, {
+    cwd: repoPath,
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  return stdout;
+}
+
+// Hunk headers look like: @@ -12,3 +14,5 @@ optional context
+// With --unified=0 the +start,count refers to the new (working-tree) file.
+const HUNK_RE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+
+// Parse `git diff HEAD --unified=0` output into [{ file, hunks, summary }].
+// Cap the per-file patch text we ship upstream. The semantic classifier only
+// needs enough to see which symbols moved, and this keeps snapshots small.
+const MAX_PATCH_CHARS = 6000;
+
+export function parseDiff(diffText) {
+  const changes = [];
+  let current = null;
+
+  for (const line of diffText.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      if (current) changes.push(current);
+      // "diff --git a/path b/path" -> take the b/ side (post-change path).
+      const m = line.match(/ b\/(.+)$/);
+      current = { file: m ? m[1] : "unknown", hunks: [], patchLines: [] };
+      continue;
+    }
+    if (!current) continue;
+    current.patchLines.push(line);
+
+    const h = line.match(HUNK_RE);
+    if (h) {
+      const start = parseInt(h[1], 10);
+      const count = h[2] === undefined ? 1 : parseInt(h[2], 10);
+      // A pure deletion has count 0; represent it as the single line it sits on
+      // so range-overlap comparisons still work.
+      const end = count === 0 ? start : start + count - 1;
+      current.hunks.push({ start, end });
+    }
+  }
+  if (current) changes.push(current);
+
+  for (const c of changes) {
+    c.summary = `${c.hunks.length} hunk(s) changed`;
+    // `patch` is additive: the heuristic and the dashboard ignore it, the
+    // semantic classifier in server/conflicts.js reads it when present.
+    c.patch = c.patchLines.join("\n").slice(0, MAX_PATCH_CHARS);
+    delete c.patchLines;
+  }
+  return changes;
+}
+
+// Current working-tree changes vs HEAD, as [{ file, hunks:[{start,end}], summary }].
+export async function getPendingChanges(repoPath) {
+  try {
+    const diff = await git(repoPath, ["diff", "HEAD", "--unified=0"]);
+    return parseDiff(diff);
+  } catch {
+    // No commits yet, not a repo, git missing — report a clean tree rather than
+    // crashing the daemon.
+    return [];
+  }
+}
+
+export async function getHead(repoPath) {
+  try {
+    return (await git(repoPath, ["rev-parse", "HEAD"])).trim();
+  } catch {
+    return null;
+  }
+}
+
+// Current branch name, or null on a detached HEAD / bare repo.
+export async function getBranch(repoPath) {
+  try {
+    const name = (
+      await git(repoPath, ["rev-parse", "--abbrev-ref", "HEAD"])
+    ).trim();
+    return name === "HEAD" ? null : name;
+  } catch {
+    return null;
+  }
+}
+
+// The origin URL, used to confirm two developers really are on the same repo
+// and not just two projects that happen to share a room name.
+export async function getRemoteUrl(repoPath) {
+  try {
+    return (
+      await git(repoPath, ["config", "--get", "remote.origin.url"])
+    ).trim();
+  } catch {
+    return null;
+  }
+}
+
+// Which remote branch this repo treats as the trunk. Tries origin/HEAD first
+// (what `git clone` sets), then the usual names.
+async function getDefaultRef(repoPath) {
+  try {
+    const ref = (
+      await git(repoPath, ["symbolic-ref", "refs/remotes/origin/HEAD"])
+    ).trim();
+    if (ref) return ref.replace("refs/remotes/", "");
+  } catch {}
+  for (const cand of ["origin/main", "origin/master"]) {
+    try {
+      await git(repoPath, ["rev-parse", "--verify", "--quiet", cand]);
+      return cand;
+    } catch {}
+  }
+  return null;
+}
+
+// Where this working tree sits relative to the trunk. The server needs this to
+// tell "we will collide on push" from "we will collide at merge, later":
+//
+//   ref   — the trunk we measured against
+//   sha   — merge-base(HEAD, trunk): the commit both developers share
+//   ahead — how many commits this branch has on top of that shared commit
+//
+// Two devs with the same merge-base are comparing diffs against the same code.
+// Different merge-bases mean their line numbers aren't directly comparable.
+export async function getBaseInfo(repoPath) {
+  const ref = await getDefaultRef(repoPath);
+  if (!ref) return { ref: null, sha: null, ahead: 0 };
+  try {
+    const sha = (await git(repoPath, ["merge-base", "HEAD", ref])).trim();
+    let ahead = 0;
+    try {
+      ahead = parseInt(
+        (await git(repoPath, ["rev-list", "--count", `${sha}..HEAD`])).trim(),
+        10
+      ) || 0;
+    } catch {}
+    return { ref, sha, ahead };
+  } catch {
+    // No common ancestor at all — unrelated histories.
+    return { ref, sha: null, ahead: 0 };
+  }
+}
+
+// True when local HEAD is contained in some remote-tracking branch, i.e. the
+// work has actually left this machine.
+export async function isPushed(repoPath) {
+  try {
+    const out = await git(repoPath, [
+      "branch",
+      "-r",
+      "--contains",
+      "HEAD",
+    ]);
+    return out.trim().length > 0;
+  } catch {
+    return false;
+  }
+}

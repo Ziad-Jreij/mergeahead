@@ -1,0 +1,551 @@
+// FIRST import, deliberately: ES module bodies execute in import order, and
+// conflicts.js / advisor.js resolve model names from process.env. Loading .env
+// after them would silently have no effect.
+import "./env.js";
+
+import express from "express";
+import { createServer } from "http";
+import { Server } from "socket.io";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import { detectAll, detectAllSemantic } from "./conflicts.js";
+import { proposeTask, proposeAdvisories, taskKey } from "./advisor.js";
+import { summary as aiSummary, banner as aiBanner } from "./aiStatus.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 4000;
+
+// How long to wait after the last diff change before spending a model call on
+// semantic classification + advice. Keystrokes arrive far faster than this.
+//
+// Raised from 800ms: the heuristic already broadcasts instantly, so this delay
+// costs no perceived liveness, and every burst it collapses is a burst of API
+// calls not made. This is the single biggest cost lever (PRODUCTION.md §3).
+const REFINE_DEBOUNCE_MS = Number(process.env.AHEAD_REFINE_DEBOUNCE_MS || 6000);
+
+// ...but a pure trailing debounce STARVES: with several developers each sending
+// `changes` every few seconds, clearTimeout/setTimeout keeps pushing the
+// deadline back and the semantic pass would never run at all. The max-wait
+// guarantees it fires regardless, which also gives the bill a hard ceiling:
+// at most one refine pass per repo per this interval.
+const REFINE_MAX_WAIT_MS = Number(process.env.AHEAD_REFINE_MAX_WAIT_MS || 20000);
+
+// Optional shared secret. Unset = open room (fine on localhost); set it before
+// putting the server anywhere other machines can reach.
+const SHARED_TOKEN = process.env.AHEAD_TOKEN || null;
+
+// Drop a developer whose connector has been gone this long.
+//
+// Was 5 minutes, which is shorter than a coffee break. Reaping deletes their
+// pending changes, which makes their conflicts vanish, which used to mark other
+// people's CLAIMED tasks as done. Being offline is not the same as having no
+// work, so this is now long enough to mean "actually gone for the day".
+const OFFLINE_TTL_MS = Number(process.env.AHEAD_OFFLINE_TTL_MS || 8 * 60 * 60 * 1000);
+
+const app = express();
+const httpServer = createServer(app);
+const io = new Server(httpServer, { cors: { origin: "*" } });
+
+// Liveness + what the AI layer is actually doing, including estimated spend so
+// far. Curl this on the VM instead of guessing whether the key works.
+app.get("/healthz", (_req, res) => {
+  const rooms = [...state.entries()].map(([repoId, repo]) => ({
+    repoId,
+    devs: Object.keys(repo.metaByDev).length,
+    online: Object.values(repo.metaByDev).filter((m) => m.online !== false).length,
+    conflicts: repo.conflicts.length,
+    liveTasks: repo.tasks.filter((t) => t.status !== "done").length,
+  }));
+  res.json({
+    ok: true,
+    uptimeSec: Math.round(process.uptime()),
+    tokenAuth: Boolean(SHARED_TOKEN),
+    ai: aiSummary(),
+    rooms,
+  });
+});
+
+// Serve the dashboard static files.
+app.use(express.static(join(__dirname, "..", "dashboard")));
+
+// --- Live state, keyed by repo id ---
+// state[repoId] = {
+//   pendingByDev: { devId: [ {file, hunks, summary, patch} ] },
+//   metaByDev:    { devId: { username, lastSeen, pushedHead } },
+//   chat:         [ {devId, username, text, ts} ],
+//   conflicts:    [ ...conflict ],   // heuristic, then semantically refined
+//   tasks:        [ ...task ],       // advisor output
+//   inFlight:     Set<taskKey>,      // advisor calls currently running
+//   refineTimer:  Timeout|null,
+// }
+const state = new Map();
+
+function getRepo(repoId) {
+  if (!state.has(repoId)) {
+    state.set(repoId, {
+      pendingByDev: {},
+      metaByDev: {},
+      chat: [],
+      conflicts: [],
+      tasks: [],
+      inFlight: new Set(),
+      refineTimer: null,
+      refineDueBy: 0,
+    });
+  }
+  return state.get(repoId);
+}
+
+function snapshot(repoId) {
+  const repo = getRepo(repoId);
+  const devs = Object.entries(repo.metaByDev).map(([devId, meta]) => ({
+    devId,
+    ...meta,
+    changes: repo.pendingByDev[devId] || [],
+  }));
+
+  // "Are these people actually on the same tree?" — group by branch so the
+  // dashboard can say so, and flag when someone has wandered onto another one.
+  const trees = {};
+  for (const d of devs) {
+    const key = d.branch || "(detached)";
+    (trees[key] = trees[key] || []).push(d.username);
+  }
+
+  // Being on different branches is normal and healthy — it is NOT a warning.
+  // These two states are: someone hasn't pulled (so diffs are measured against
+  // different code), and two different repositories sharing one room.
+  const remotes = new Set(devs.filter((d) => d.remote).map((d) => d.remote));
+  const basesByBranch = {};
+  for (const d of devs) {
+    if (!d.branch || !d.base?.sha) continue;
+    (basesByBranch[d.branch] = basesByBranch[d.branch] || new Set()).add(d.base.sha);
+  }
+
+  return {
+    repoId,
+    devs,
+    trees,
+    sameTree: Object.keys(trees).length <= 1,
+    health: {
+      mixedRemotes: remotes.size > 1,
+      desyncedBranches: Object.entries(basesByBranch)
+        .filter(([, set]) => set.size > 1)
+        .map(([branch]) => branch),
+    },
+    conflicts: repo.conflicts,
+    // A done task has stopped being useful — don't keep surfacing it. `stale`
+    // ones stay: they are somebody's claimed work awaiting their decision.
+    tasks: repo.tasks.filter((t) => t.status !== "done"),
+    chat: repo.chat.slice(-100),
+    // Non-null when the AI layer is degraded. The dashboard should say so out
+    // loud rather than quietly showing weaker results.
+    aiNotice: aiBanner(),
+  };
+}
+
+function broadcast(repoId) {
+  io.to(repoId).emit("state", snapshot(repoId));
+}
+
+// Recompute the fast heuristic and broadcast immediately, then schedule the
+// slower semantic + advisor pass. The broadcast never waits on the model.
+function update(repoId) {
+  const repo = getRepo(repoId);
+  repo.conflicts = withHorizon(detectAll(repo.pendingByDev), repo.metaByDev);
+  reapTasks(repo, repoId);
+  broadcast(repoId);
+  scheduleRefine(repoId);
+}
+
+function scheduleRefine(repoId) {
+  const repo = getRepo(repoId);
+  const now = Date.now();
+
+  // Start a max-wait window on the first change after a quiet period.
+  if (!repo.refineTimer) repo.refineDueBy = now + REFINE_MAX_WAIT_MS;
+
+  // Normally wait for the team to go quiet — but never push past the deadline,
+  // or a continuously-active team would starve the semantic pass entirely.
+  const delay = Math.max(0, Math.min(REFINE_DEBOUNCE_MS, repo.refineDueBy - now));
+
+  clearTimeout(repo.refineTimer);
+  repo.refineTimer = setTimeout(() => {
+    repo.refineTimer = null;
+    refine(repoId).catch((e) =>
+      console.error("[ahead] refine failed:", e.message)
+    );
+  }, delay);
+  // Don't hold the process (or the test harness) open on a pending timer.
+  repo.refineTimer.unref?.();
+}
+
+// Reconcile the live recommendation set against reality:
+//   - conflict tasks stay alive while their conflict is still detected
+//   - advisories stay alive while the pipeline still warrants them
+//   - anything else is done, and stops being surfaced
+// Advisories are also *added* here, since they're deterministic and need no
+// model call — the dashboard gets them on the same broadcast as the conflicts.
+function reapTasks(repo, repoId) {
+  const advisories = proposeAdvisories(snapshotDevs(repo, repoId));
+  const live = new Set([
+    ...conflictGroups(repo.conflicts).map(taskKey),
+    ...advisories.map(taskKey),
+  ]);
+
+  for (const task of repo.tasks) {
+    if (task.status === "done" || live.has(taskKey(task))) continue;
+
+    // An UNOWNED recommendation that stopped being true has simply expired —
+    // close it. That self-clearing behaviour is the point.
+    if (!task.owner) {
+      task.status = "done";
+      task.clearedAt = Date.now();
+      continue;
+    }
+
+    // An OWNED task needs to know WHY the conflict disappeared, because two
+    // very different things look identical from here:
+    //
+    //   everyone still online  -> they reconciled the file. Genuinely done.
+    //   someone dropped off    -> their pending changes emptied with them, so
+    //                             the conflict "vanished" without any work
+    //                             happening. Marking a teammate's claimed,
+    //                             in-progress task done is how a team learns to
+    //                             stop trusting the dock.
+    // Once a task has been parked we do not silently un-park it into "done".
+    // A returning teammate is briefly online with no changes reported yet, and
+    // that window looked exactly like "both present, conflict resolved" — which
+    // closed the task a split second before their diff arrived, then minted a
+    // fresh one with the claim lost. Only the conflict actually returning (the
+    // loop below) or the owner may move it now.
+    if (task.status === "stale") continue;
+
+    const participantsPresent = task.between.every(
+      (id) => repo.metaByDev[id] && repo.metaByDev[id].online !== false
+    );
+
+    if (participantsPresent) {
+      task.status = "done";
+      task.clearedAt = Date.now();
+    } else if (task.status !== "stale") {
+      task.status = "stale";
+      task.staleAt = Date.now();
+    }
+  }
+
+  // If the conflict comes back (they reconnected), hand the task back to its
+  // owner rather than minting a new one and losing the claim.
+  for (const task of repo.tasks) {
+    if (task.status === "stale" && live.has(taskKey(task))) {
+      task.status = "claimed";
+      task.staleAt = null;
+    }
+  }
+
+  // Add advisories we aren't already showing. `stale` counts as shown: a parked
+  // task still owns its key, so a returning conflict re-attaches to it above
+  // instead of spawning a duplicate.
+  const shown = new Set(
+    repo.tasks.filter((t) => t.status !== "done").map(taskKey)
+  );
+  for (const a of advisories) {
+    if (!shown.has(taskKey(a))) repo.tasks.push(a);
+  }
+}
+
+// When will this collision actually bite?
+//
+//   "now"     — same branch, same merge-base. They are editing the same code and
+//               whoever pushes second has to reconcile immediately.
+//   "later"   — different branches off a shared base. Real, but it surfaces at
+//               merge time, not push time.
+//   "unsure"  — same branch but different merge-bases (someone hasn't pulled), or
+//               unrelated histories. The line numbers aren't strictly comparable,
+//               so we say so rather than pretending to be precise.
+//
+// Deliberately NOT suppressed: a cross-branch overlap is still a real conflict.
+// Catching it early is the entire point of Ahead. Horizon changes the urgency
+// and the advice, never whether we report it.
+function horizonFor(a, b) {
+  if (!a || !b) return "unsure";
+  const sameBranch = a.branch && b.branch && a.branch === b.branch;
+  const baseA = a.base?.sha, baseB = b.base?.sha;
+
+  if (baseA && baseB && baseA !== baseB) return "unsure"; // diverged bases
+  if (!baseA || !baseB) return sameBranch ? "now" : "later"; // no base info
+  return sameBranch ? "now" : "later";
+}
+
+function withHorizon(conflicts, metaByDev) {
+  return conflicts.map((c) => ({
+    ...c,
+    horizon: horizonFor(metaByDev[c.between[0]], metaByDev[c.between[1]]),
+  }));
+}
+
+// Collapse pairwise conflicts into one group per file.
+//
+// The classifier compares two diffs at a time, so conflicts are genuinely
+// pairwise — but the *work* is per-file. Without this, a file touched by six
+// people produced fifteen identical-looking task cards.
+function conflictGroups(conflicts) {
+  const byFile = new Map();
+  for (const c of conflicts) {
+    let g = byFile.get(c.file);
+    if (!g) {
+      byFile.set(c.file, (g = {
+        file: c.file, level: c.level, horizon: c.horizon,
+        between: new Set(), reason: c.reason, pairs: 0,
+      }));
+    }
+    c.between.forEach((d) => g.between.add(d));
+    if (c.level === "hard") { g.level = "hard"; g.reason = c.reason; }
+    if (c.horizon === "now") g.horizon = "now";
+    g.pairs++;
+  }
+  return [...byFile.values()].map((g) => ({
+    file: g.file,
+    level: g.level,
+    horizon: g.horizon,
+    between: [...g.between].sort(),
+    reason: g.reason,
+    pairs: g.pairs,
+  }));
+}
+
+// The dev-shaped view proposeAdvisories() needs, without recursing into
+// snapshot() (which calls reapTasks itself).
+function snapshotDevs(repo, repoId) {
+  return {
+    repoId,
+    devs: Object.entries(repo.metaByDev).map(([devId, meta]) => ({
+      devId,
+      ...meta,
+      changes: repo.pendingByDev[devId] || [],
+    })),
+  };
+}
+
+async function refine(repoId) {
+  const repo = getRepo(repoId);
+
+  // 1. Semantic conflict classification (Roadmap 1). Falls back to the
+  //    heuristic internally, so this can only improve the picture.
+  const refined = await detectAllSemantic(repo.pendingByDev, repo.metaByDev);
+  repo.conflicts = withHorizon(refined, repo.metaByDev);
+  reapTasks(repo, repoId);
+  broadcast(repoId);
+
+  // 2. Advisor (Roadmap 2). One task per conflict that doesn't already have a
+  //    live one. Advisor failure is non-fatal by construction — proposeTask
+  //    returns a heuristic fallback task rather than throwing.
+  const claimed = new Set(
+    repo.tasks.filter((t) => t.status !== "done").map(taskKey)
+  );
+
+  for (const conflict of conflictGroups(repo.conflicts)) {
+    const key = taskKey(conflict);
+    if (claimed.has(key) || repo.inFlight.has(key)) continue;
+    repo.inFlight.add(key);
+
+    proposeTask(snapshot(repoId), conflict)
+      .then((task) => {
+        // The conflict may have been reconciled while we were thinking.
+        const stillLive = conflictGroups(repo.conflicts).some((c) => taskKey(c) === key);
+        const stillUnclaimed = !repo.tasks.some(
+          (t) => t.status !== "done" && taskKey(t) === key
+        );
+        if (stillLive && stillUnclaimed) {
+          repo.tasks.push(task);
+          broadcast(repoId);
+        }
+      })
+      .catch((e) => console.error("[ahead] advisor failed:", e.message))
+      .finally(() => repo.inFlight.delete(key));
+  }
+}
+
+io.on("connection", (socket) => {
+  let joinedRepo = null;
+  let devId = null;
+  let myName = "anon";
+
+  // A dashboard viewer or a connector joins a repo room.
+  //
+  // Identity is the username, not the socket id: a connector, that developer's
+  // dashboard tab (?me=<username>) and their MCP server are all the same person
+  // to the server, and stay so across reconnects.
+  socket.on("join", ({ repoId, username, asConnector, token, branch, remote, head, base }) => {
+    if (SHARED_TOKEN && token !== SHARED_TOKEN) {
+      socket.emit("rejected", { reason: "bad or missing AHEAD_TOKEN" });
+      return;
+    }
+    joinedRepo = repoId;
+    myName = username || "anon";
+    socket.join(repoId);
+
+    if (asConnector && username) {
+      devId = username;
+      const repo = getRepo(repoId);
+      repo.metaByDev[devId] = {
+        ...repo.metaByDev[devId],
+        username,
+        branch: branch ?? repo.metaByDev[devId]?.branch ?? null,
+        remote: remote ?? repo.metaByDev[devId]?.remote ?? null,
+        head: head ?? repo.metaByDev[devId]?.head ?? null,
+        base: base ?? repo.metaByDev[devId]?.base ?? null,
+        online: true,
+        lastSeen: Date.now(),
+        pushedHead: repo.metaByDev[devId]?.pushedHead ?? null,
+      };
+      // Preserve pending work across a reconnect rather than blanking it.
+      repo.pendingByDev[devId] = repo.pendingByDev[devId] || [];
+    }
+    socket.emit("state", snapshot(repoId));
+    update(repoId);
+  });
+
+  // Connector reports its current working-tree diff.
+  socket.on("changes", ({ changes, branch, head, base }) => {
+    if (!joinedRepo || !devId) return;
+    const repo = getRepo(joinedRepo);
+    repo.pendingByDev[devId] = changes || [];
+    repo.metaByDev[devId].lastSeen = Date.now();
+    if (branch !== undefined) repo.metaByDev[devId].branch = branch;
+    if (head !== undefined) repo.metaByDev[devId].head = head;
+    if (base !== undefined) repo.metaByDev[devId].base = base;
+    update(joinedRepo);
+  });
+
+  // Connector reports a push happened -> clear that dev's pending state.
+  socket.on("pushed", ({ head, branch, base }) => {
+    if (!joinedRepo || !devId) return;
+    const repo = getRepo(joinedRepo);
+    repo.pendingByDev[devId] = [];
+    repo.metaByDev[devId].pushedHead = head;
+    repo.metaByDev[devId].lastSeen = Date.now();
+    if (branch !== undefined) repo.metaByDev[devId].branch = branch;
+    if (base !== undefined) repo.metaByDev[devId].base = base;
+    update(joinedRepo);
+  });
+
+  // A dashboard viewer takes ownership of a recommendation. Ownership is by
+  // username, so reloading the tab doesn't orphan the task.
+  socket.on("claim_task", ({ taskId }) => {
+    if (!joinedRepo) return;
+    const repo = getRepo(joinedRepo);
+    const task = repo.tasks.find((t) => t.id === taskId);
+    if (!task || task.status === "done") return;
+    task.owner = myName;
+    task.ownerName = myName;
+    task.status = "claimed";
+    broadcast(joinedRepo);
+  });
+
+  // Owner updates their own task. Anyone else's event is ignored.
+  socket.on("task_status", ({ taskId, status }) => {
+    if (!joinedRepo) return;
+    if (!["claimed", "resolving", "done"].includes(status)) return;
+    const repo = getRepo(joinedRepo);
+    const task = repo.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    if (task.owner !== myName) return; // not yours to move
+    task.status = status;
+    broadcast(joinedRepo);
+  });
+
+  // Alignment chat from the dashboard.
+  socket.on("chat", ({ username, text }) => {
+    if (!joinedRepo || !text) return;
+    const repo = getRepo(joinedRepo);
+    repo.chat.push({
+      devId: devId || socket.id,
+      username: username || "anon",
+      text: String(text).slice(0, 500),
+      ts: Date.now(),
+    });
+    // snapshot() only slices the view; the array itself grew all day.
+    if (repo.chat.length > 500) repo.chat.splice(0, repo.chat.length - 500);
+    broadcast(joinedRepo);
+  });
+
+  socket.on("disconnect", () => {
+    // Only a connector going away changes the picture — a closed dashboard tab
+    // or a stopped MCP server doesn't mean the developer stopped working.
+    if (joinedRepo && devId) {
+      const repo = getRepo(joinedRepo);
+      if (repo.metaByDev[devId]) {
+        // Keep their last-known tree: the files still exist on their disk. The
+        // reaper below drops them if they stay gone.
+        repo.metaByDev[devId].online = false;
+        repo.metaByDev[devId].lastSeen = Date.now();
+      }
+      update(joinedRepo);
+    }
+  });
+});
+
+// Forget developers whose connector has been offline past the TTL, so a
+// long-gone teammate stops occupying space on everyone's dashboard.
+const reaper = setInterval(() => {
+  for (const [repoId, repo] of state) {
+    let changed = false;
+    for (const [devId, meta] of Object.entries(repo.metaByDev)) {
+      if (meta.online === false && Date.now() - meta.lastSeen > OFFLINE_TTL_MS) {
+        delete repo.metaByDev[devId];
+        delete repo.pendingByDev[devId];
+        changed = true;
+      }
+    }
+    // Finished tasks were kept forever, only filtered out of the snapshot.
+    const done = repo.tasks.filter((t) => t.status === "done");
+    if (done.length > 200) {
+      const drop = new Set(done.slice(0, done.length - 200));
+      repo.tasks = repo.tasks.filter((t) => !drop.has(t));
+    }
+
+    if (changed) update(repoId);
+  }
+  // Configurable so the reap path is testable at all — it was the one lifecycle
+  // branch nothing exercised (SCENARIOS.md S6).
+}, Number(process.env.AHEAD_REAP_INTERVAL_MS || 60 * 1000));
+reaper.unref?.();
+
+// Prove the key works at boot instead of discovering it on the first conflict.
+// One cheap call; failure is reported and the server still starts (degraded).
+async function verifyApiKey() {
+  if (!process.env.ANTHROPIC_API_KEY) return;
+  const model = process.env.AHEAD_CLASSIFY_MODEL || process.env.AHEAD_MODEL || "claude-haiku-4-5";
+  try {
+    const { default: Anthropic } = await import("@anthropic-ai/sdk");
+    await new Anthropic().messages.create(
+      { model, max_tokens: 4, messages: [{ role: "user", content: "ok" }] },
+      { timeout: 15000 }
+    );
+    console.log(`[ahead] Anthropic API reachable (${model}) — semantic conflicts + advisor: ON`);
+  } catch (err) {
+    const { recordError } = await import("./aiStatus.js");
+    const e = recordError("startup", model, err);
+    console.error(
+      `[ahead] Anthropic API check FAILED (${e.status || e.name}): ${e.message}\n` +
+      `[ahead] running degraded: line-overlap conflicts + template tasks. Check ANTHROPIC_API_KEY.`
+    );
+  }
+}
+
+httpServer.listen(PORT, () => {
+  console.log(`Ahead sync server on http://localhost:${PORT}`);
+  console.log(`[ahead] shared-token auth: ${SHARED_TOKEN ? "on" : "OFF (do not expose this port)"}`);
+  console.log(
+    `[ahead] models — classify: ${process.env.AHEAD_CLASSIFY_MODEL || process.env.AHEAD_MODEL || "claude-haiku-4-5"}` +
+    ` · advisor: ${process.env.AHEAD_ADVISOR_MODEL || process.env.AHEAD_MODEL || "claude-opus-5"}`
+  );
+  if (!process.env.ANTHROPIC_API_KEY) {
+    console.log("[ahead] no ANTHROPIC_API_KEY — heuristic conflicts + fallback tasks");
+  }
+  verifyApiKey();
+});
+
+// Exported so test-e2e.js can boot and shut down the server in-process.
+export { httpServer, io };

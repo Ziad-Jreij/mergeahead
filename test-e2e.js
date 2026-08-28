@@ -1,0 +1,520 @@
+// Headless end-to-end test. Boots the sync server on a spare port, simulates
+// two connectors plus a dashboard viewer, and asserts conflict classification,
+// push, chat, and the full advisor task lifecycle.
+//
+// Runs fully offline: ANTHROPIC_API_KEY is cleared below, which stubs out both
+// the semantic classifier (falls back to the line-overlap heuristic) and the
+// advisor's model call (falls back to a deterministic task). Neither path
+// touches the network.
+
+import { io } from "socket.io-client";
+
+const PORT = 4100;
+// Pin the refine pacing: production defaults to a multi-second window to keep
+// the API bill bounded, which would make every assertion here wait on a timer.
+process.env.AHEAD_REFINE_DEBOUNCE_MS = "150";
+process.env.AHEAD_REFINE_MAX_WAIT_MS = "400";
+
+const URL = `http://localhost:${PORT}`;
+const REPO = "test-repo";
+
+process.env.PORT = String(PORT);
+delete process.env.ANTHROPIC_API_KEY; // stub: force offline fallbacks
+
+const { httpServer } = await import("./server/index.js");
+
+function assert(cond, label) {
+  if (!cond) {
+    console.error(`✗ ${label}`);
+    process.exitCode = 1;
+    throw new Error(label);
+  }
+  console.log(`✓ ${label}`);
+}
+
+function connect(username, asConnector, extra = {}) {
+  return new Promise((resolve) => {
+    const s = io(URL, { transports: ["websocket"] });
+    s.on("connect", () => {
+      s.emit("join", { repoId: REPO, username, asConnector, ...extra });
+      resolve(s);
+    });
+  });
+}
+
+// Wait for the next `state` snapshot that satisfies `pred`.
+function nextState(socket, pred = () => true, label = "state", timeout = 8000) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => {
+      socket.off("state", onState);
+      reject(new Error(`timed out waiting for ${label}`));
+    }, timeout);
+    function onState(s) {
+      if (!pred(s)) return;
+      clearTimeout(t);
+      socket.off("state", onState);
+      resolve(s);
+    }
+    socket.on("state", onState);
+  });
+}
+
+// Pull a fresh snapshot without changing anything, to check that an event was
+// correctly ignored.
+function currentState(socket) {
+  const waiting = nextState(socket, () => true, "refreshed snapshot");
+  socket.emit("join", { repoId: REPO, username: "viewer", asConnector: false });
+  return waiting;
+}
+
+const change = (file, hunks) => ({
+  file,
+  hunks,
+  summary: `${hunks.length} hunk(s) changed`,
+  patch: `@@ synthetic diff for ${file} @@`,
+});
+
+async function main() {
+  const BASE = { ref: "origin/main", sha: "base111", ahead: 1 };
+  const alice = await connect("alice", true, { branch: "main", base: BASE, remote: "git@x:team/app.git" });
+  const bob = await connect("bob", true, { branch: "main", base: BASE, remote: "git@x:team/app.git" });
+  const viewer = await connect("viewer", false);
+
+  // --- hard conflict: same file, overlapping line ranges ---
+  let waiting = nextState(viewer, (s) => s.conflicts.length > 0, "hard conflict");
+  alice.emit("changes", { changes: [change("src/auth.py", [{ start: 10, end: 20 }])], branch: "main", base: BASE });
+  bob.emit("changes", { changes: [change("src/auth.py", [{ start: 15, end: 25 }])], branch: "main", base: BASE });
+  let state = await waiting;
+
+  assert(state.devs.length === 2, "both connectors registered");
+  assert(state.devs.every((d) => d.branch === "main"), "connectors report their branch");
+  assert(state.sameTree === true, "server confirms both devs are on the same tree");
+  assert(
+    state.devs.map((d) => d.devId).sort().join() === "alice,bob",
+    "devId is the stable username, not a socket id"
+  );
+  assert(state.conflicts.length === 1, "one conflict reported");
+  assert(state.conflicts[0].level === "hard", "overlapping ranges classify as hard");
+  assert(state.conflicts[0].file === "src/auth.py", "conflict names the shared file");
+  assert(state.conflicts[0].horizon === "now", "same branch + same base => horizon 'now'");
+
+  // --- the advisor turns that conflict into a task ---
+  state = await nextState(viewer, (s) => s.tasks.length > 0, "advisor task");
+  let task = state.tasks[0];
+  assert(state.tasks.length === 1, "conflict produces exactly one task");
+  assert(task.file === "src/auth.py", "task names the conflicted file");
+  assert(task.severity === "hard", "task carries the conflict severity");
+  assert(task.status === "open" && task.owner === null, "task starts open and unowned");
+  assert(
+    task.prompt.includes("src/auth.py") && task.prompt.length > 80,
+    "task carries a self-contained paste-ready prompt"
+  );
+  assert(
+    task.between.includes("alice") && task.between.includes("bob"),
+    "task records who it is between, by stable username"
+  );
+  assert(task.kind === "conflict", "conflict task is tagged kind=conflict");
+  assert(
+    typeof task.description === "string" && task.description.length > 10,
+    "task carries a short description for the card"
+  );
+
+  // --- no duplicate task while one is already live for the same conflict ---
+  waiting = nextState(
+    viewer,
+    (s) => s.conflicts.length === 1 && s.conflicts[0].level === "soft",
+    "soft conflict"
+  );
+  bob.emit("changes", { changes: [change("src/auth.py", [{ start: 80, end: 90 }])] });
+  state = await waiting;
+  assert(state.conflicts[0].level === "soft", "same file, disjoint ranges classify as soft");
+  await new Promise((r) => setTimeout(r, 1200)); // let a refine pass run
+  state = await currentState(viewer);
+  assert(state.tasks.length === 1, "no duplicate task for an already-tracked conflict");
+
+  // --- claim_task sets the owner and flips status ---
+  waiting = nextState(viewer, (s) => s.tasks[0]?.status === "claimed", "claim");
+  viewer.emit("claim_task", { taskId: task.id });
+  state = await waiting;
+  assert(state.tasks[0].status === "claimed", "claim_task flips status to claimed");
+  assert(state.tasks[0].ownerName === "viewer", "claim_task records the owner name");
+  assert(state.tasks[0].owner === "viewer", "claim_task records the owner by username");
+
+  // --- a non-owner cannot move someone else's task ---
+  alice.emit("task_status", { taskId: task.id, status: "done" });
+  state = await currentState(viewer);
+  assert(state.tasks[0].status === "claimed", "non-owner task_status is ignored");
+
+  // --- the owner can ---
+  waiting = nextState(viewer, (s) => s.tasks[0]?.status === "resolving", "resolving");
+  viewer.emit("task_status", { taskId: task.id, status: "resolving" });
+  state = await waiting;
+  assert(state.tasks[0].status === "resolving", "owner can advance their own task");
+
+  // --- no conflict: different files. The task's conflict is gone -> done ---
+  waiting = nextState(viewer, (s) => s.conflicts.length === 0, "no conflict");
+  bob.emit("changes", { changes: [change("src/util.py", [{ start: 1, end: 5 }])] });
+  state = await waiting;
+  assert(state.conflicts.length === 0, "different files produce no conflict");
+  assert(state.tasks.length === 0, "resolved conflict stops surfacing its task");
+
+  // --- push clears that dev's pending changes ---
+  waiting = nextState(
+    viewer,
+    (s) => s.devs.some((d) => d.username === "alice" && d.changes.length === 0),
+    "push clears pending"
+  );
+  alice.emit("pushed", { head: "abc1234" });
+  state = await waiting;
+  const a = state.devs.find((d) => d.username === "alice");
+  assert(a.changes.length === 0, "push clears the pusher's pending changes");
+  assert(a.pushedHead === "abc1234", "pushed head recorded");
+
+  // --- chat ---
+  waiting = nextState(viewer, (s) => s.chat.length > 0, "chat message");
+  viewer.emit("chat", { username: "viewer", text: "taking auth.py" });
+  state = await waiting;
+  assert(state.chat[0].text === "taking auth.py", "chat message broadcast");
+
+  // --- advisories: recommendations that are not about a conflict ---
+  waiting = nextState(
+    viewer,
+    (s) => s.tasks.some((t) => t.kind === "advice" && t.key?.startsWith("advice:surface")),
+    "wide-surface advisory"
+  );
+  alice.emit("changes", {
+    changes: ["a.py", "b.py", "c.py", "d.py", "e.py"].map((f) =>
+      change("src/" + f, [{ start: 1, end: 3 }])),
+    branch: "main",
+  });
+  state = await waiting;
+  const surf = state.tasks.find((t) => t.key?.startsWith("advice:surface"));
+  assert(surf.severity === "info", "advisory uses the info severity");
+  assert(surf.file === null, "pipeline-wide advisory has no single file");
+  assert(surf.prompt.length > 80, "advisory still carries a paste-ready prompt");
+  assert(surf.description.includes("5 files"), "advisory description states the finding");
+
+  // it must disappear on its own once it stops being true
+  waiting = nextState(
+    viewer,
+    (s) => !s.tasks.some((t) => t.key?.startsWith("advice:surface")),
+    "advisory self-clears"
+  );
+  alice.emit("changes", { changes: [change("src/auth.py", [{ start: 10, end: 20 }])], branch: "main" });
+  state = await waiting;
+  assert(
+    !state.tasks.some((t) => t.key?.startsWith("advice:surface")),
+    "advisory clears itself when no longer warranted"
+  );
+
+  // --- a dev on another branch is flagged as a different tree ---
+  waiting = nextState(viewer, (s) => s.sameTree === false, "divergent tree");
+  bob.emit("changes", { changes: [change("src/util.py", [{ start: 1, end: 5 }])], branch: "feature/x" });
+  state = await waiting;
+  assert(state.sameTree === false, "server detects devs on different branches");
+  assert(
+    state.health && state.health.mixedRemotes === false,
+    "different branches alone is NOT flagged as unhealthy"
+  );
+  assert(
+    state.trees["feature/x"].includes("bob") && state.trees["main"].includes("alice"),
+    "trees group developers by branch"
+  );
+
+  // --- identity survives a reconnect: same devId, work preserved ---
+  bob.close();
+  await new Promise((r) => setTimeout(r, 300));
+  const bob2 = await connect("bob", true, { branch: "main" });
+  state = await currentState(viewer);
+  const bobRow = state.devs.filter((d) => d.username === "bob");
+  assert(bobRow.length === 1, "reconnecting does not duplicate the developer");
+  assert(bobRow[0].devId === "bob", "devId is stable across a reconnect");
+  assert(bobRow[0].changes.length === 1, "pending work survives a reconnect");
+
+  // --- git topology: cross-branch conflicts are kept, but marked 'later' ---
+  waiting = nextState(
+    viewer,
+    (s) => s.conflicts.some((c) => c.horizon === "later"),
+    "cross-branch horizon"
+  );
+  alice.emit("changes", { changes: [change("src/pay.py", [{ start: 5, end: 9 }])], branch: "main", base: BASE });
+  bob2.emit("changes", {
+    changes: [change("src/pay.py", [{ start: 5, end: 9 }])],
+    branch: "feature/pay", base: BASE,
+  });
+  state = await waiting;
+  const xb = state.conflicts.find((c) => c.file === "src/pay.py");
+  assert(xb, "cross-branch overlap is still reported as a conflict, not suppressed");
+  assert(xb.level === "hard", "cross-branch overlap keeps its real severity");
+  assert(xb.horizon === "later", "different branches => horizon 'later'");
+
+  // --- diverged merge-bases make comparisons approximate ---
+  waiting = nextState(
+    viewer,
+    (s) => s.conflicts.some((c) => c.horizon === "unsure"),
+    "diverged base horizon"
+  );
+  bob2.emit("changes", {
+    changes: [change("src/pay.py", [{ start: 5, end: 9 }])],
+    branch: "main", base: { ref: "origin/main", sha: "base999", ahead: 4 },
+  });
+  state = await waiting;
+  assert(
+    state.conflicts.find((c) => c.file === "src/pay.py").horizon === "unsure",
+    "same branch but different merge-base => horizon 'unsure'"
+  );
+  state = await currentState(viewer);
+  assert(
+    state.tasks.some((t) => t.key?.startsWith("advice:desync")),
+    "diverged bases raise a desync advisory"
+  );
+  assert(
+    state.health.desyncedBranches.includes("main"),
+    "health flags the branch where people have not pulled"
+  );
+
+  // --- two different repositories sharing one room ---
+  waiting = nextState(
+    viewer,
+    (s) => s.tasks.some((t) => t.key?.startsWith("advice:remote")),
+    "wrong-repo advisory"
+  );
+  bob2.emit("join", {
+    repoId: REPO, username: "bob", asConnector: true,
+    branch: "main", base: BASE, remote: "git@x:someone/other.git",
+  });
+  state = await waiting;
+  assert(
+    state.tasks.some((t) => t.key?.startsWith("advice:remote")),
+    "mismatched git remotes raise a wrong-repo advisory"
+  );
+  assert(state.health.mixedRemotes === true, "health flags two repos in one room");
+
+  [alice, bob2, viewer].forEach((s) => s.close());
+  httpServer.close();
+  await new Promise((r) => setTimeout(r, 200));
+  await tokenAuthCase();
+  await mcpCase();
+  await claimedTaskSurvivesOfflineCase();
+  console.log("\n✓ all cases passed");
+}
+
+// A claimed task must not silently close just because the other developer's
+// connector went away. The conflict vanishes with their pending changes, but no
+// work happened — so the owner keeps the task, parked as `stale`, and gets it
+// back when the teammate returns.
+//
+// This is the regression guard for the worst lifecycle bug: a colleague closing
+// their laptop used to mark your in-progress work done and, on their return,
+// mint a brand new task id with the claim lost.
+async function claimedTaskSurvivesOfflineCase() {
+  process.env.PORT = "4104";
+  delete process.env.AHEAD_TOKEN;
+  // Reap fast so the timer path is actually exercised rather than assumed.
+  process.env.AHEAD_OFFLINE_TTL_MS = "400";
+  process.env.AHEAD_REAP_INTERVAL_MS = "150";
+  const mod = await import("./server/index.js?offline");
+  await new Promise((r) => setTimeout(r, 300));
+
+  // Local join helper: connect() targets the module-level URL, and this case
+  // runs its own server on another port (same pattern as tokenAuthCase).
+  const join = (username, asConnector) =>
+    new Promise((resolve) => {
+      const sock = io("http://localhost:4104", { transports: ["websocket"] });
+      sock.on("connect", () => {
+        sock.emit("join", {
+          repoId: REPO, username, asConnector, branch: "main",
+          base: { ref: "origin/main", sha: "base1", ahead: 1 },
+        });
+        resolve(sock);
+      });
+    });
+
+  const alice = await join("alice", true);
+  const bob = await join("bob", true);
+  const viewer = await join("alice", false);
+  await new Promise((r) => setTimeout(r, 300));
+
+  const hunk = [{ start: 10, end: 20 }];
+  alice.emit("changes", { changes: [change("src/auth.py", hunk)] });
+  bob.emit("changes", { changes: [change("src/auth.py", hunk)] });
+
+  let state = await nextState(viewer, (s) => s.tasks.length === 1, "task exists");
+  const taskId = state.tasks[0].id;
+
+  const mine = (s) => s.tasks.find((t) => t.id === taskId);
+  const claimed = nextState(viewer, (s) => mine(s)?.status === "claimed", "claimed");
+  viewer.emit("claim_task", { taskId });
+  state = await claimed;
+  assert(mine(state).owner === "alice", "alice owns the task");
+
+  // Bob's laptop goes away. Disconnect alone deliberately keeps his last-known
+  // tree — the files are still on his disk — so the conflict survives. It is the
+  // reaper, once he has been gone past the TTL, that removes him and makes the
+  // conflict vanish without any work having happened.
+  bob.close();
+  state = await nextState(viewer, (s) => mine(s)?.status === "stale", "parked");
+  assert(mine(state).status === "stale", "teammate going offline parks the task, not done");
+  assert(mine(state).owner === "alice", "the parked task keeps its owner");
+
+  // Bob comes back with the same conflicting work.
+  const bobAgain = await join("bob", true);
+  await new Promise((r) => setTimeout(r, 200));
+  bobAgain.emit("changes", { changes: [change("src/auth.py", hunk)] });
+
+  state = await nextState(viewer, (s) => mine(s)?.status === "claimed", "re-attached");
+  assert(
+    state.tasks.filter((t) => t.key === "conflict:src/auth.py").length === 1,
+    "a returning teammate does not spawn a duplicate task"
+  );
+  assert(mine(state).id === taskId, "the task keeps its id across the round trip");
+  assert(mine(state).owner === "alice", "ownership survives the round trip");
+
+  // And the happy path still closes: both online, conflict genuinely resolved.
+  bobAgain.emit("changes", { changes: [change("src/util.py", [{ start: 1, end: 5 }])] });
+  state = await nextState(viewer, (s) => !mine(s), "resolved closes");
+  assert(!mine(state), "reconciling while both are online still closes the task");
+
+  [alice, bobAgain, viewer].forEach((s) => s.close());
+  mod.httpServer.close();
+  delete process.env.AHEAD_OFFLINE_TTL_MS;
+  delete process.env.AHEAD_REAP_INTERVAL_MS;
+  await new Promise((r) => setTimeout(r, 200));
+}
+
+// A second server instance with a shared token: the right token joins, a wrong
+// one is rejected.
+async function tokenAuthCase() {
+  process.env.PORT = "4102";
+  process.env.AHEAD_TOKEN = "s3cret";
+  const mod = await import("./server/index.js?token=1");
+  await new Promise((r) => setTimeout(r, 300));
+
+  const bad = io("http://localhost:4102", { transports: ["websocket"] });
+  const rejected = await new Promise((resolve) => {
+    bad.on("connect", () =>
+      bad.emit("join", { repoId: REPO, username: "mallory", asConnector: true, token: "wrong" })
+    );
+    bad.on("rejected", () => resolve(true));
+    setTimeout(() => resolve(false), 2500);
+  });
+  assert(rejected, "a connector with the wrong token is rejected");
+  bad.close();
+
+  const good = io("http://localhost:4102", { transports: ["websocket"] });
+  const admitted = await new Promise((resolve) => {
+    good.on("connect", () =>
+      good.emit("join", { repoId: REPO, username: "alice", asConnector: true, token: "s3cret" })
+    );
+    good.on("state", (s) => resolve(s.devs.some((d) => d.username === "alice")));
+    setTimeout(() => resolve(false), 2500);
+  });
+  assert(admitted, "a connector with the right token is admitted");
+  good.close();
+
+  mod.httpServer.close();
+  delete process.env.AHEAD_TOKEN;
+  await new Promise((r) => setTimeout(r, 200));
+}
+
+// Roadmap 3: drive the MCP server over stdio exactly as a coding agent would.
+async function mcpCase() {
+  const { spawn } = await import("child_process");
+  process.env.PORT = "4103";
+  const mod = await import("./server/index.js?mcp=1");
+  await new Promise((r) => setTimeout(r, 300));
+
+  // A teammate with live work for the MCP server to report on.
+  const yara = await new Promise((resolve) => {
+    const s = io("http://localhost:4103", { transports: ["websocket"] });
+    s.on("connect", () => {
+      s.emit("join", { repoId: REPO, username: "yara", asConnector: true, branch: "main" });
+      s.emit("changes", { changes: [change("src/auth.py", [{ start: 10, end: 20 }])], branch: "main" });
+      resolve(s);
+    });
+  });
+  await new Promise((r) => setTimeout(r, 400));
+
+  const proc = spawn(
+    process.execPath,
+    ["connector/mcp.js", "alice", REPO, "http://localhost:4103"],
+    { stdio: ["pipe", "pipe", "pipe"] }
+  );
+
+  const replies = new Map();
+  let buf = "";
+  proc.stdout.on("data", (d) => {
+    buf += d.toString();
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.id !== undefined) replies.set(msg.id, msg);
+      } catch {}
+    }
+  });
+
+  const send = (obj) => proc.stdin.write(JSON.stringify(obj) + "\n");
+  const wait = async (id, ms = 6000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      if (replies.has(id)) return replies.get(id);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("no MCP reply for id " + id);
+  };
+
+  send({
+    jsonrpc: "2.0", id: 1, method: "initialize",
+    params: {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1.0" },
+    },
+  });
+  const init = await wait(1);
+  assert(init.result?.serverInfo?.name === "ahead", "MCP server initializes over stdio");
+  send({ jsonrpc: "2.0", method: "notifications/initialized" });
+
+  send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+  const list = await wait(2);
+  const toolNames = list.result.tools.map((t) => t.name).sort();
+  assert(
+    ["claim_my_task", "current_conflicts", "get_teammate_changes", "my_open_tasks", "whos_editing"]
+      .every((n) => toolNames.includes(n)),
+    "MCP exposes the roadmap 3 tools: " + toolNames.join(", ")
+  );
+
+  send({
+    jsonrpc: "2.0", id: 3, method: "tools/call",
+    params: { name: "whos_editing", arguments: { file: "src/auth.py" } },
+  });
+  const who = JSON.parse((await wait(3)).result.content[0].text);
+  assert(
+    who.editors.some((e) => e.username === "yara" && !e.isYou),
+    "whos_editing reports the teammate holding that file"
+  );
+
+  send({
+    jsonrpc: "2.0", id: 4, method: "tools/call",
+    params: { name: "get_teammate_changes", arguments: {} },
+  });
+  const mates = JSON.parse((await wait(4)).result.content[0].text);
+  assert(
+    mates.teammates.length === 1 && mates.teammates[0].username === "yara",
+    "get_teammate_changes excludes the caller and lists teammates"
+  );
+
+  proc.kill();
+  yara.close();
+  mod.httpServer.close();
+  await new Promise((r) => setTimeout(r, 200));
+}
+
+main().catch((e) => {
+  console.error(e.message);
+  process.exit(1);
+});

@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ahead</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  :root {
+    /* ---- colour: every value below passes WCAG AA at the size it is used ---- */
+    --bg: #ffffff;
+    --bg-2: #fafafa;          /* dock, panels */
+    --bg-3: #f4f5f7;          /* code blocks, wells */
+
+    --text:   #0f1419;        /* 18.5:1  primary */
+    --text-2: #4b5563;        /*  7.6:1  secondary */
+    --text-3: #6b7280;        /*  4.8:1  meta — the smallest text we allow */
+    --line:   #e5e7eb;
+    --line-2: #d1d5db;        /* stronger divider / hover border */
+
+    /* Status colours carry meaning. Uncontested work is deliberately NOT green:
+       green reads as "done/success", but an in-flight file is neither. Slate =
+       "in flight, uncontested", so colour appears only where it means something. */
+    --slate: #475569;  --slate-bg: #f8fafc;  --slate-br: #e2e8f0;
+    --amber: #b45309;  --amber-bg: #fef6ec;  --amber-br: #f3d9b0;
+    --red:   #b91c1c;  --red-bg:   #fdeded;  --red-br:   #f3c2c2;
+    --blue:  #1d4ed8;  --blue-bg:  #eef2ff;  --blue-br:  #c7d2fe;
+    --blue-hi: #2563eb;   /* hover state for the chat button */
+    /* Green is reserved. It means "live" (connection) and "added" (diff) —
+       never "a file is being edited", which is not a success state. */
+    --green: #15803d;  --green-bg: #f0fdf4;
+
+    /* ---- type: 6 steps, no half-pixels ---- */
+    --t-micro: 11px;   /* uppercase labels, badges */
+    --t-sm:    12px;   /* meta, file paths */
+    --t-md:    13px;   /* descriptions, chat */
+    --t-base:  14px;   /* body */
+    --t-lg:    16px;   /* panel titles */
+    --t-xl:    20px;   /* display */
+
+    /* ---- weight: 3 steps. 550/650 were synthesised by the browser ---- */
+    --w-normal: 400;
+    --w-medium: 500;
+    --w-bold:   600;
+
+    /* ---- radius: 4 steps ---- */
+    --r-sm: 6px;
+    --r-md: 10px;
+    --r-lg: 14px;
+    --r-full: 999px;
+
+    /* ---- spacing: 4px base grid ---- */
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+
+    /* ---- elevation: 2 steps ---- */
+    --sh-1: 0 1px 2px rgba(15,20,25,.05);
+    --sh-2: 0 4px 16px rgba(15,20,25,.08);
+    --sh-3: -8px 0 28px rgba(15,20,25,.10);
+
+    --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --display: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino,
+               "Liberation Serif", "DejaVu Serif", serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+
+  /* Keyboard users could not previously see where they were — there was not a
+     single focus style in the file. One ring, everywhere, high contrast. */
+  :focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+  }
+  :focus:not(:focus-visible) { outline: none; }
+
+  /* Five entry/attention animations ran regardless of user preference. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: var(--t-base);
+    line-height: 1.5; -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  /* ---------------- header ---------------- */
+  header {
+    display: flex; align-items: center; gap: var(--s3);
+    padding: var(--s3) var(--s5); border-bottom: 1px solid var(--line); background: #fff; z-index: 30;
+  }
+  /* The product name gets its own face — a serif, so it reads as a NAME and not
+     as another piece of UI chrome. Nothing else on the page uses this family. */
+  .brand {
+    font-family: var(--display); font-size: 19px; font-weight: var(--w-bold);
+    letter-spacing: -.015em; color: var(--text); line-height: 1;
+  }
+  .rule { width: 1px; height: 20px; background: var(--line); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); animation: pulse 2.4s infinite; }
+  .dot.off { background: var(--red); animation: none; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(21,128,61,.45); }
+    70% { box-shadow: 0 0 0 7px rgba(21,128,61,0); }
+    100% { box-shadow: 0 0 0 0 rgba(21,128,61,0); }
+  }
+  .chip-repo {
+    display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line);
+    border-radius: var(--r-full); padding: 5px 13px; font-family: var(--mono); font-size: var(--t-sm); color: var(--text-2);
+  }
+  .chip-repo b { color: var(--text); font-weight: var(--w-bold); }
+  .branch::before { content: "⑂ "; color: var(--text-3); }
+  .warn { color: var(--amber); background: var(--amber-bg); border: 1px solid var(--amber-br);
+          border-radius: var(--r-full); padding: 4px 11px; font-size: var(--t-sm); }
+  .spread { color: var(--text-3); font-size: var(--t-sm); cursor: default; }
+  .spacer { margin-left: auto; }
+  .me-chip {
+    display: inline-flex; align-items: center; gap: var(--s2);
+    border: 1px solid var(--line); border-radius: var(--r-full);
+    padding: 3px 12px 3px 3px; font-size: var(--t-sm); color: var(--text);
+  }
+  .me-chip .av { width: 22px; height: 22px; border-radius: var(--r-full); font-size: var(--t-micro); }
+  .me-chip b { font-weight: var(--w-medium); }
+  .icon-btn {
+    border: 1px solid var(--line); background: #fff; border-radius: var(--r-md);
+    padding: 6px 12px; font: inherit; font-size: var(--t-sm); cursor: pointer; position: relative;
+  }
+  .icon-btn:hover { border-color: var(--text-3); }
+  .badge {
+    position: absolute; top: -6px; right: -6px; background: var(--blue); color: #fff;
+    border-radius: var(--r-full); font-size: var(--t-micro); font-weight: var(--w-bold); padding: 1px 6px;
+  }
+  .badge.hide { display: none; }
+
+  /* ---------------- graph ---------------- */
+  #graphWrap { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
+  #graph {
+    position: relative; min-height: 100%;
+    display: grid; grid-template-columns: minmax(190px, 250px) minmax(0, 1fr);
+    column-gap: clamp(70px, 14vw, 190px);
+    padding: var(--s6) var(--s5) var(--s6) var(--s6); align-content: start;
+  }
+  #wires { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: visible; }
+  .col-label {
+    font-size: var(--t-micro); letter-spacing: .08em; text-transform: uppercase;
+    color: var(--text-3); font-weight: var(--w-bold); margin-bottom: var(--s4);
+  }
+  #people, #files { position: relative; z-index: 2; display: flex; flex-direction: column; gap: var(--s3); }
+
+  .node-person {
+    display: flex; align-items: center; gap: 10px; background: #fff;
+    border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s3) var(--s4);
+    box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 5px 14px rgba(0,0,0,.045);
+    animation: pop .32s cubic-bezier(.2,.9,.3,1.3) both; cursor: default;
+    transition: border-color .18s, box-shadow .18s, opacity .18s;
+  }
+  .node-person.you { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37,99,235,.10); }
+  .node-person.offline { opacity: .45; }
+  .node-person.dim { opacity: .25; }
+  @keyframes pop { from { opacity: 0; transform: scale(.94) translateY(5px); } to { opacity: 1; transform: none; } }
+  .av { width: 28px; height: 28px; border-radius: var(--r-md); display: grid; place-items: center;
+        font-size: var(--t-sm); font-weight: var(--w-bold); color: #fff; background: var(--blue); flex-shrink: 0; }
+  .p-name { font-weight: var(--w-bold); letter-spacing: -.1px; }
+  .p-sub { font-size: var(--t-micro); color: var(--text-3); font-family: var(--mono); }
+  .p-count { margin-left: auto; font-size: var(--t-micro); color: var(--text-3); white-space: nowrap; }
+
+  .node-file {
+    background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--slate-br);
+    border-radius: var(--r-md); padding: var(--s3); cursor: pointer;
+    animation: pop .32s cubic-bezier(.2,.9,.3,1.3) both;
+    transition: border-color .18s, background .18s, opacity .18s, transform .12s;
+  }
+  .node-file:hover { transform: translateX(2px); }
+  .node-file.soft { border-color: var(--amber-br); border-left-color: var(--amber); background: var(--amber-bg); }
+  .node-file.hard { border-color: var(--red-br);   border-left-color: var(--red);   background: var(--red-bg); }
+  .node-file:hover { border-color: var(--line-2); }
+  .node-file.dim { opacity: .22; }
+  .f-top { display: flex; align-items: baseline; gap: 9px; }
+  .f-path {
+    font-family: var(--mono); font-size: var(--t-sm); color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 0; flex: 1;
+  }
+  .f-path .dir { color: var(--text-3); }   /* de-emphasise the directory */
+  .f-flag { margin-left: auto; font-size: var(--t-micro); font-weight: var(--w-bold); white-space: nowrap; }
+  .f-flag.hard { color: var(--red); }
+  .f-flag.soft { color: var(--amber); }
+  .f-who { font-size: var(--t-micro); color: var(--text-2); margin-top: 3px; }
+  .f-hint { font-size: var(--t-micro); color: var(--text-3); margin-top: 2px; }
+
+  .empty { color: var(--text-3); font-size: var(--t-md); line-height: 1.7; padding: 8px 2px; }
+  .empty code { font-family: var(--mono); font-size: var(--t-sm); background: var(--bg-2);
+                padding: 2px 6px; border-radius: var(--r-sm); }
+
+  /* ---------------- advisor dock ---------------- */
+  #dock {
+    background: var(--bg-2); flex-shrink: 0;
+    height: 320px; min-height: 42px; display: flex; flex-direction: column;
+    margin: 0 var(--s3) var(--s3); border: 1px solid var(--line);
+    border-radius: var(--r-lg); box-shadow: var(--sh-2); overflow: hidden;
+  }
+  #dock.collapsed { height: 42px !important; }
+  #dock.dragging { transition: none; user-select: none; }
+  .dock-grip {
+    height: 9px; margin-top: -5px; cursor: ns-resize; position: relative;
+    flex-shrink: 0; touch-action: none;
+  }
+  .dock-grip::after {
+    content: ""; position: absolute; left: 50%; top: 3px; transform: translateX(-50%);
+    width: 44px; height: 3px; border-radius: var(--r-sm); background: var(--line);
+    transition: background .15s;
+  }
+  .dock-grip:hover::after, #dock.dragging .dock-grip::after { background: var(--text-3); }
+  .dock-head { display: flex; align-items: center; gap: 10px; padding: var(--s3) var(--s5);
+               font-size: var(--t-sm); color: var(--text-2); cursor: pointer; user-select: none; }
+  .dock-head b { color: var(--text); font-size: var(--t-md); }
+  .count { background: var(--red); color: #fff; border-radius: var(--r-full); padding: 1px 8px;
+           font-size: var(--t-micro); font-weight: var(--w-bold); }
+  .count.zero { background: var(--slate); }
+  .filters { display: inline-flex; gap: var(--s1); margin-left: var(--s3); }
+  .fchip {
+    font: inherit; font-size: var(--t-micro); font-weight: var(--w-medium);
+    border: 1px solid var(--line); background: #fff; color: var(--text-2);
+    border-radius: var(--r-full); padding: 3px 10px; cursor: pointer;
+  }
+  .fchip:hover { border-color: var(--line-2); }
+  .fchip.on { background: var(--text); color: #fff; border-color: var(--text); }
+  .caret { margin-left: auto; color: var(--text-3); transition: transform .2s; }
+  #dock.collapsed .caret { transform: rotate(180deg); }
+  #dock.collapsed #recs { display: none; }
+  #recs { overflow-y: auto; padding: 0 22px 16px; display: flex; flex-direction: column; gap: 9px; }
+  .rec { border: 1px solid var(--line); border-left: 3px solid var(--red); border-radius: var(--r-md);
+         background: #fff; padding: var(--s3) var(--s4); }
+  .rec.soft { border-left-color: var(--amber); }
+  .rec-top { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .sev { font-size: var(--t-micro); font-weight: var(--w-bold); text-transform: uppercase; letter-spacing: .6px;
+         padding: 2px 7px; border-radius: var(--r-sm); background: var(--red-bg); color: var(--red); }
+  .sev.soft { background: var(--amber-bg); color: var(--amber); }
+  .rec-file { font-family: var(--mono); font-size: var(--t-sm); color: var(--text-2); }
+  .age { margin-left: auto; font-size: var(--t-micro); color: var(--text-3); }
+  .rec-title { font-weight: var(--w-bold); margin-top: 6px; line-height: 1.45; }
+  .rec-who { font-size: var(--t-sm); color: var(--text-2); margin-top: 3px; }
+  .owned { color: var(--blue); font-size: var(--t-sm); font-weight: var(--w-bold); margin-top: 6px; }
+  .acts { display: flex; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
+  button.act { font: inherit; font-size: var(--t-sm); font-weight: var(--w-medium); border-radius: var(--r-md);
+               padding: 6px 13px; cursor: pointer; border: 1px solid var(--line);
+               background: #fff; color: var(--text); }
+  button.act:hover { border-color: var(--text-3); }
+  button.act.primary { background: var(--text); color: #fff; border-color: var(--text); }
+  .prompt { display: none; white-space: pre-wrap; word-break: break-word; background: var(--bg-2);
+            border: 1px solid var(--line); border-radius: var(--r-md); padding: 11px 13px; margin-top: 9px;
+            font-family: var(--mono); font-size: var(--t-sm); line-height: 1.6; color: #374151;
+            max-height: 220px; overflow-y: auto; }
+  .prompt.open { display: block; }
+  .none { color: var(--text-3); font-size: var(--t-sm); font-style: italic; padding: 2px 0 8px; }
+
+  /* ---------------- side panels (diff + chat) ---------------- */
+  .panel {
+    position: fixed; top: 0; right: 0; height: 100%; background: #fff;
+    border-left: 1px solid var(--line); box-shadow: -8px 0 26px rgba(0,0,0,.07);
+    z-index: 60; display: flex; flex-direction: column;
+    transform: translateX(100%); transition: transform .22s cubic-bezier(.3,.8,.3,1);
+  }
+  .panel.open { transform: none; }
+  #diffPanel { width: min(880px, 78vw); }
+  #chatPanel { width: 340px; }
+  .panel-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px;
+                border-bottom: 1px solid var(--line); }
+  .panel-head .t { font-weight: var(--w-bold); font-size: var(--t-base); }
+  .panel-head .s { font-family: var(--mono); font-size: var(--t-sm); color: var(--text-2);
+                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .x { margin-left: auto; border: none; background: none; font-size: var(--t-xl); line-height: 1;
+       color: var(--text-3); cursor: pointer; padding: 0 4px; }
+  .x:hover { color: var(--text); }
+  .panel-body { flex: 1; overflow-y: auto; padding: var(--s4); }
+
+  .diff-col { margin-bottom: 20px; }
+  .diff-who { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; font-size: var(--t-sm); }
+  .diff-who .av { width: 21px; height: 21px; border-radius: var(--r-sm); font-size: var(--t-micro); }
+  .diff-who b { font-weight: var(--w-bold); }
+  .diff-who .tag { font-size: var(--t-micro); color: var(--text-3); font-family: var(--mono); }
+  pre.diff { margin: 0; background: var(--bg-2); border: 1px solid var(--line);
+             border-radius: var(--r-md); padding: 11px 13px; overflow-x: auto;
+             font-family: var(--mono); font-size: var(--t-sm); line-height: 1.65; }
+  pre.diff .add { color: var(--green); background: var(--green-bg); display: block; }
+  pre.diff .del { color: var(--red);   background: var(--red-bg);   display: block; }
+  pre.diff .hh  { color: var(--blue); display: block; }
+  pre.diff .ctx { color: #4b5563; display: block; }
+  .diff-note { font-size: var(--t-sm); color: var(--text-2); background: var(--amber-bg);
+               border: 1px solid var(--amber-br); border-radius: var(--r-md); padding: 10px 12px; margin-bottom: 16px; }
+
+  #log { flex: 1; overflow-y: auto; padding: var(--s4); display: flex; flex-direction: column; gap: 9px; }
+  .msg { font-size: var(--t-md); line-height: 1.5; }
+  .msg .w { font-weight: var(--w-bold); color: var(--blue); }
+  .msg.mine .w { color: var(--text); }
+  .msg .t { font-size: var(--t-micro); color: var(--text-3); margin-left: 5px; }
+  .chat-foot { border-top: 1px solid var(--line); padding: 12px 14px; }
+  input {
+    width: 100%; border: 1px solid var(--line); border-radius: var(--r-full);
+    padding: 9px 15px; font: inherit; font-size: var(--t-md); background: #fff;
+  }
+  input:focus { outline: none; border-color: var(--blue); }
+  .scrim { position: fixed; inset: 0; background: rgba(15,20,28,.13); z-index: 50;
+           opacity: 0; pointer-events: none; transition: opacity .22s; }
+  .scrim.on { opacity: 1; pointer-events: auto; }
+
+  /* focus mode: click a person to keep only their wires vivid */
+  .node-person { cursor: pointer; }
+  .node-person.focused { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37,99,235,.16); }
+  .faded { opacity: .18 !important; }
+  .focus-hint {
+    position: absolute; left: 34px; bottom: 12px; z-index: 5;
+    font-size: var(--t-sm); color: var(--text-2); background: #fff;
+    border: 1px solid var(--line); border-radius: var(--r-full); padding: 5px 12px;
+    display: none;
+  }
+  .focus-hint.on { display: inline-block; }
+  .focus-hint b { color: var(--text); }
+
+  /* advisories — recommendations that aren't conflicts */
+  .rec.info { border-left-color: var(--blue); }
+  .sev.info { background: rgba(37,99,235,.10); color: var(--blue); }
+  .when { font-size: var(--t-micro); font-weight: var(--w-bold); text-transform: uppercase; letter-spacing: .5px;
+          padding: 2px 7px; border-radius: var(--r-sm); border: 1px solid var(--line); color: var(--text-2); }
+  .when.now { border-color: var(--red-br); color: var(--red); }
+  .when.later { border-color: var(--line); color: var(--text-2); }
+  .when.unsure { border-color: var(--amber-br); color: var(--amber); }
+  .node-file.info { border-color: var(--line); }
+  .rec-desc { font-size: var(--t-sm); color: var(--text-2); margin-top: 5px; line-height: 1.5; }
+  .rec-head { cursor: pointer; }
+  .rec-head:hover .rec-title { text-decoration: underline; text-underline-offset: 2px; }
+  .grp {
+    font-size: var(--t-micro); letter-spacing: 1px; text-transform: uppercase;
+    color: var(--text-3); font-weight: var(--w-bold); margin: 4px 0 2px;
+  }
+
+  /* floating chat button — hard to miss */
+  #fab {
+    position: fixed; right: 22px; z-index: 55;
+    bottom: calc(var(--dock-h, 60px) + var(--s3) + 12px);
+    transition: transform .15s, background .15s, bottom .12s;
+    width: 54px; height: 54px; border-radius: 50%; border: none; cursor: pointer;
+    background: var(--blue); color: #fff; font-size: var(--t-xl); line-height: 1;
+    box-shadow: 0 4px 14px rgba(29,78,216,.34); transition: transform .15s, background .15s;
+  }
+  #fab:hover { transform: scale(1.06); background: var(--blue-hi); }
+  #fab .fab-badge {
+    position: absolute; top: -3px; right: -3px; background: var(--red); color: #fff;
+    border-radius: var(--r-full); font-size: var(--t-micro); font-weight: var(--w-bold); padding: 2px 7px;
+    border: 2px solid #fff;
+  }
+  #fab .fab-badge.hide { display: none; }
+  #fab.ring { animation: ring .6s ease 2; }
+  @keyframes ring {
+    0%,100% { transform: none; }
+    25% { transform: rotate(-11deg) scale(1.08); }
+    75% { transform: rotate(11deg) scale(1.08); }
+  }
+#aiNotice {
+  display: none;
+  padding: 7px 14px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: #fef3c7;
+  color: #78350f;
+  border-bottom: 1px solid #fcd34d;
+}
+#aiNotice.show { display: block; }
+#aiNotice b { font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div id="aiNotice" role="status"></div>
+
+<header>
+  <span class="dot" id="dot"></span>
+  <span class="brand">ahead</span>
+  <span class="rule"></span>
+  <span class="chip-repo" id="repoChip">
+    <b id="repo">…</b><span class="branch" id="branch">—</span>
+  </span>
+  <span class="spread" id="spread"></span>
+  <span class="warn" id="warn" style="display:none"></span>
+  <span class="spacer"></span>
+  <span class="me-chip" title="This is you"><span class="av" id="meAv"></span><b id="me">…</b></span>
+</header>
+
+<button id="fab" title="Alignment chat" aria-label="Open alignment chat">💬<span class="fab-badge hide" id="fabBadge">0</span></button>
+
+<div id="graphWrap" role="region" aria-label="People and files in flight">
+  <div class="focus-hint" id="focusHint"></div>
+  <div id="graph">
+    <svg id="wires"></svg>
+    <div>
+      <div class="col-label">People</div>
+      <div id="people"></div>
+    </div>
+    <div>
+      <div class="col-label">Files in flight</div>
+      <div id="files"></div>
+    </div>
+  </div>
+</div>
+
+<section id="dock">
+  <div class="dock-grip" id="dockGrip" title="Drag to resize" role="separator"
+       aria-label="Resize advisor panel" tabindex="0"></div>
+  <div class="dock-head" id="dockHead">
+    <b>Advisor</b>
+    <span class="count zero" id="count">0</span>
+    <span id="dockNote">recommendations</span>
+    <span class="filters" id="filters">
+      <button class="fchip on" data-f="all">All</button>
+      <button class="fchip" data-f="mine">Mine</button>
+      <button class="fchip" data-f="conflict">Conflicts</button>
+      <button class="fchip" data-f="advice">Notes</button>
+    </span>
+    <span class="caret">▾</span>
+  </div>
+  <div id="recs"></div>
+</section>
+
+<div class="scrim" id="scrim"></div>
+
+<aside class="panel" id="diffPanel">
+  <div class="panel-head">
+    <span><span class="t">Diff</span><br><span class="s" id="diffFile"></span></span>
+    <button class="x" data-close="diffPanel" aria-label="Close diff panel">×</button>
+  </div>
+  <div class="panel-body" id="diffBody"></div>
+</aside>
+
+<aside class="panel" id="chatPanel">
+  <div class="panel-head">
+    <span class="t">Alignment</span>
+    <button class="x" data-close="chatPanel" aria-label="Close chat panel">×</button>
+  </div>
+  <div id="log"></div>
+  <div class="chat-foot"><input id="msg" placeholder="message the team…" /></div>
+</aside>
+
+<script>
+const params = new URLSearchParams(location.search);
+const repoId = params.get("repo") || "default-repo";
+const me     = params.get("me")   || "viewer";
+const token  = params.get("token");
+document.getElementById("me").textContent = me;
+
+const $ = (id) => document.getElementById(id);
+
+// The repo id ("team-project") is an Ahead room key someone typed on a command
+// line — it is not a git concept and means nothing to a newcomer. The git remote
+// is the real identity, so show that and keep the room id in the tooltip.
+//
+//   git@github.com:team/app.git      -> team/app
+//   https://gitlab.com/team/app.git  -> team/app
+//   /tmp/aheaddemo/origin.git        -> origin
+function repoNameFrom(remote) {
+  if (!remote) return null;
+  const clean = remote.replace(/\.git$/, "").replace(/\/+$/, "");
+  // scheme://host/path   (https://, ssh://, git://)
+  const url = clean.match(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(.+)$/i);
+  if (url) return url[1];
+  // scp-like  user@host:path   (handles nested groups: group/sub/app)
+  const scp = clean.match(/^[^/]+@[^:/]+:(.+)$/);
+  if (scp) return scp[1];
+  // plain local path
+  const parts = clean.split("/").filter(Boolean);
+  return parts[parts.length - 1] || null;
+}
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const initials = (n) => n.slice(0, 2).toUpperCase();
+function ago(ts) {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 5) return "now";
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  return Math.floor(s / 3600) + "h ago";
+}
+
+let latest = null;          // last snapshot
+let openDiffFile = null;    // file whose diff panel is open
+let seenChat = 0;           // for the unread badge
+let focusDev = null;        // username whose work is isolated, or null
+let lastUnread = 0;         // to detect a *new* message vs a re-render
+let dockFilter = "all";     // all | mine | conflict | advice
+
+$("meAv").textContent = initials(me);
+
+const socket = io();
+socket.on("connect", () => {
+  $("dot").classList.remove("off");
+  socket.emit("join", { repoId, username: me, asConnector: false, token });
+});
+socket.on("disconnect", () => $("dot").classList.add("off"));
+socket.on("rejected", ({ reason }) => alert("Ahead rejected this connection: " + reason));
+
+/* ------------------------------------------------------------------ *
+ * Keyed reconcile. The whole point: nodes that already exist are
+ * UPDATED IN PLACE, never destroyed and rebuilt. That is what removes
+ * the flicker — and it keeps CSS entry animations from re-firing on
+ * every snapshot.
+ * ------------------------------------------------------------------ */
+function reconcile(container, items, keyOf, create, update) {
+  const have = new Map();
+  for (const el of [...container.children]) have.set(el.dataset.key, el);
+  const seen = new Set();
+
+  items.forEach((item, i) => {
+    const key = String(keyOf(item));
+    seen.add(key);
+    let el = have.get(key);
+    if (!el) {
+      el = create(item);
+      el.dataset.key = key;
+    }
+    update(el, item);
+    const at = container.children[i];
+    if (at !== el) container.insertBefore(el, at || null);
+  });
+
+  for (const [key, el] of have) if (!seen.has(key)) el.remove();
+}
+
+// Set text/class only when it actually differs, so we never touch the DOM
+// (and never interrupt a text selection) without reason.
+function setText(el, txt) { if (el.textContent !== txt) el.textContent = txt; }
+function setClass(el, cls) { if (el.className !== cls) el.className = cls; }
+
+/* ---------------- derive view model ---------------- */
+function viewModel(state) {
+  // file -> { file, touchers:[dev], level, conflicts:[] }
+  const files = new Map();
+  for (const d of state.devs) {
+    for (const c of d.changes) {
+      let f = files.get(c.file);
+      if (!f) files.set(c.file, (f = { file: c.file, touchers: [], level: null }));
+      f.touchers.push({ devId: d.devId, username: d.username, change: c });
+    }
+  }
+  for (const c of state.conflicts) {
+    const f = files.get(c.file);
+    if (!f) continue;
+    if (c.level === "hard" || !f.level) f.level = c.level;
+    if (!f.horizon || c.horizon === "now") f.horizon = c.horizon;
+  }
+  // Stable order: conflicts first, then alphabetical — so nodes don't dance.
+  const rank = { hard: 0, soft: 1 };
+  const list = [...files.values()].sort((a, b) =>
+    (rank[a.level] ?? 2) - (rank[b.level] ?? 2) || a.file.localeCompare(b.file));
+  return list;
+}
+
+/* ---------------- render ---------------- */
+function render(state) {
+  latest = state;
+
+  // The AI layer degrades silently by design (heuristics always work), which is
+  // correct behaviour and terrible feedback. Say so out loud when it happens.
+  const notice = $("aiNotice");
+  if (state.aiNotice) {
+    setText(notice, state.aiNotice);
+    notice.classList.add("show");
+  } else {
+    notice.classList.remove("show");
+  }
+
+  // header — real repo identity, with the room id demoted to a tooltip
+  const remotes = state.devs.map((d) => d.remote).filter(Boolean);
+  const name = repoNameFrom(remotes[0]);
+  setText($("repo"), name || repoId);
+  $("repoChip").title = name
+    ? `${remotes[0]}\nAhead room: ${repoId}`
+    : `Ahead room: ${repoId}\n(no git remote reported yet)`;
+
+  const branches = Object.keys(state.trees || {});
+  setText($("branch"), branches.length ? branches.join(" · ") : "—");
+  // Branch spread is stated neutrally in the repo chip above — different
+  // branches are normal. The header warning is reserved for states that are
+  // actually wrong: someone hasn't pulled, or this room has two repos in it.
+  const h = state.health || {};
+  const warn = $("warn");
+  const problems = [];
+  if (h.mixedRemotes) problems.push("two different repositories are in this room");
+  if (h.desyncedBranches?.length)
+    problems.push(`not everyone on ${h.desyncedBranches.join(", ")} has pulled — overlaps are approximate`);
+  if (problems.length) {
+    warn.style.display = "";
+    setText(warn, "⚠ " + problems.join(" · "));
+  } else warn.style.display = "none";
+
+  // Neutral: "main · feature/api  ·  3 people"
+  const spread = $("spread");
+  const nBranch = branches.length;
+  setText(spread, nBranch > 1
+    ? `${state.devs.length} people · ${nBranch} branches`
+    : `${state.devs.length} ${state.devs.length === 1 ? "person" : "people"}`);
+  spread.title = Object.entries(state.trees || {})
+    .map(([b, who]) => `${b}: ${who.join(", ")}`).join("\n");
+
+  const fileRows = viewModel(state);
+
+  // ---- people column ----
+  const peopleEl = $("people");
+  if (!state.devs.length) {
+    if (!peopleEl.querySelector(".empty")) {
+      peopleEl.innerHTML = `<div class="empty">Nobody connected yet.<br>
+        Start a connector:<br><code>node connector/index.js &lt;repo&gt; &lt;you&gt; ${esc(repoId)}</code></div>`;
+    }
+  } else {
+    const emptyEl = peopleEl.querySelector(".empty");
+    if (emptyEl) emptyEl.remove();
+    reconcile(peopleEl, state.devs, (d) => d.devId,
+      () => {
+        const el = document.createElement("div");
+        el.innerHTML = `<span class="av"></span><span><span class="p-name"></span>
+          <div class="p-sub"></div></span><span class="p-count"></span>`;
+        el.addEventListener("click", () => toggleFocus(el.dataset.key));
+        return el;
+      },
+      (el, d) => {
+        setClass(el, "node-person" + (d.username === me ? " you" : "") +
+                     (d.online === false ? " offline" : "") +
+                     (focusDev === d.devId ? " focused" : "") +
+                     (focusDev && focusDev !== d.devId ? " faded" : ""));
+        setText(el.querySelector(".av"), initials(d.username));
+        setText(el.querySelector(".p-name"), d.username + (d.username === me ? " (you)" : ""));
+        setText(el.querySelector(".p-sub"),
+          (d.branch || "detached") + (d.online === false ? " · offline" : ""));
+        const n = d.changes.length;
+        setText(el.querySelector(".p-count"), n ? `${n} file${n > 1 ? "s" : ""}` : "clean");
+      });
+  }
+
+  // ---- files column ----
+  const filesEl = $("files");
+  if (!fileRows.length) {
+    if (!filesEl.querySelector(".empty")) {
+      filesEl.innerHTML = `<div class="empty">No uncommitted work right now.<br>
+        Edit a file in a watched repo and it appears here.</div>`;
+    }
+  } else {
+    const emptyEl = filesEl.querySelector(".empty");
+    if (emptyEl) emptyEl.remove();
+    reconcile(filesEl, fileRows, (f) => f.file,
+      () => {
+        const el = document.createElement("div");
+        el.innerHTML = `<div class="f-top"><span class="f-path"></span><span class="f-flag"></span></div>
+                        <div class="f-who"></div><div class="f-hint">click to see the diff</div>`;
+        el.addEventListener("click", () => openDiff(el.dataset.key));
+        return el;
+      },
+      (el, f) => {
+        const inFocus = !focusDev || f.touchers.some((t) => t.devId === focusDev);
+        setClass(el, "node-file" + (f.level ? " " + f.level : "") +
+                     (inFocus ? "" : " faded"));
+        // Directory dimmed, filename at full strength — the basename is what
+        // people actually scan for.
+        const pathEl = el.querySelector(".f-path");
+        const cut = f.file.lastIndexOf("/");
+        const html = cut < 0 ? esc(f.file)
+          : `<span class="dir">${esc(f.file.slice(0, cut + 1))}</span>${esc(f.file.slice(cut + 1))}`;
+        if (pathEl.dataset.p !== f.file) { pathEl.dataset.p = f.file; pathEl.innerHTML = html; }
+        pathEl.title = f.file;
+        const flag = el.querySelector(".f-flag");
+        setClass(flag, "f-flag" + (f.level ? " " + f.level : ""));
+        setText(flag, f.level
+          ? `⚠ ${f.touchers.length}${f.horizon === "later" ? " · at merge" : ""}` : "");
+        setText(el.querySelector(".f-who"), f.touchers.map((t) => t.username).join(", "));
+      });
+  }
+
+  drawWires(state, fileRows);
+
+  // ---- advisor dock ----
+  // Conflicts outrank advisories, and hard outranks soft. Within one severity,
+  // oldest still-valid first — an old unresolved thing shouldn't sink.
+  const sevRank = { hard: 0, soft: 1, info: 2 };
+  const kindRank = (t) => (t.kind === "advice" ? 1 : 0);
+  const all = [...(state.tasks || [])].sort(
+    (a, b) => kindRank(a) - kindRank(b) ||
+              (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3) ||
+              a.createdAt - b.createdAt);
+  const tasks = all.filter((t) =>
+    dockFilter === "all" ? true
+    : dockFilter === "mine" ? (t.owner === me || t.between.includes(me))
+    : dockFilter === "conflict" ? t.kind !== "advice"
+    : t.kind === "advice");
+  const names = {};
+  state.devs.forEach((d) => (names[d.devId] = d.username));
+
+  const countEl = $("count");
+  setText(countEl, String(all.length));
+  setClass(countEl, "count" + (all.length ? "" : " zero"));
+  setText($("dockNote"), all.length === 1 ? "recommendation" : "recommendations");
+
+  const recsEl = $("recs");
+  if (!tasks.length) {
+    const msg = all.length
+      ? `Nothing matches this filter.`
+      : `Nothing to reconcile. The advisor is watching.`;
+    recsEl.innerHTML = `<div class="none">${esc(msg)}</div>`;
+  } else {
+    const n = recsEl.querySelector(".none");
+    if (n) n.remove();
+    reconcile(recsEl, tasks, (t) => t.id,
+      () => {
+        const el = document.createElement("div");
+        el.innerHTML = `<div class="rec-head">
+            <div class="rec-top"><span class="sev"></span><span class="when"></span>
+              <span class="rec-file"></span><span class="age"></span></div>
+            <div class="rec-title"></div>
+            <div class="rec-desc"></div>
+            <div class="rec-who"></div>
+          </div>
+          <div class="owned" style="display:none"></div>
+          <div class="acts"></div><div class="prompt"></div>`;
+        // The card itself is the disclosure — no separate Detail button.
+        el.querySelector(".rec-head").addEventListener("click", () =>
+          el.querySelector(".prompt").classList.toggle("open"));
+        return el;
+      },
+      (el, t) => {
+        const tone = t.severity === "soft" ? " soft" : t.severity === "info" ? " info" : "";
+        setClass(el, "rec" + tone);
+        setClass(el.querySelector(".sev"), "sev" + tone);
+        setText(el.querySelector(".sev"), t.kind === "advice" ? "note" : t.severity);
+        const whenEl = el.querySelector(".when");
+        const whenTxt = { now: "on push", later: "at merge", unsure: "approximate" }[t.horizon];
+        whenEl.style.display = whenTxt ? "" : "none";
+        if (whenTxt) { setClass(whenEl, "when " + t.horizon); setText(whenEl, whenTxt); }
+        setText(el.querySelector(".rec-file"), t.file || "");
+        setText(el.querySelector(".age"), ago(t.createdAt));
+        setText(el.querySelector(".rec-title"), t.title);
+        setText(el.querySelector(".rec-desc"), t.description || "");
+        setText(el.querySelector(".rec-who"),
+          t.between.map((id) => names[id] || id).join(t.kind === "advice" ? ", " : " ↔ "));
+
+        const ownedEl = el.querySelector(".owned");
+        const owned = t.status !== "open";
+        ownedEl.style.display = owned ? "" : "none";
+        if (owned) setText(ownedEl, `▸ ${t.ownerName || "someone"} is handling this · ${t.status}`);
+
+        const mine = t.owner === me;
+        const wantBtns = [
+          !owned && ["claim", "Claim", "primary"],
+          mine && t.status === "claimed" && ["resolving", "Start", ""],
+          mine && t.status !== "done" && ["done", "Done", ""],
+          ["copy", "Copy prompt", ""],
+        ].filter(Boolean);
+        const acts = el.querySelector(".acts");
+        const sig = wantBtns.map((b) => b[0]).join(",");
+        if (acts.dataset.sig !== sig) {   // only rebuild when the button set changes
+          acts.dataset.sig = sig;
+          acts.innerHTML = wantBtns.map(([act, label, cls]) =>
+            `<button class="act ${cls}" data-act="${act}" data-id="${t.id}">${label}</button>`).join("");
+        }
+        const pr = el.querySelector(".prompt");
+        if (pr.dataset.txt !== t.prompt) { pr.dataset.txt = t.prompt; setText(pr, t.prompt); }
+      });
+  }
+
+  // ---- chat ----
+  const chat = state.chat || [];
+  const log = $("log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 50;
+  reconcile(log, chat, (m) => m.ts + "|" + m.username,
+    () => {
+      const el = document.createElement("div");
+      el.innerHTML = `<span class="w"></span> <span class="x2"></span><span class="t"></span>`;
+      return el;
+    },
+    (el, m) => {
+      setClass(el, "msg" + (m.username === me ? " mine" : ""));
+      setText(el.querySelector(".w"), m.username);
+      setText(el.querySelector(".x2"), m.text);
+      setText(el.querySelector(".t"), ago(m.ts));
+    });
+  if (atBottom) log.scrollTop = log.scrollHeight;
+
+  const unread = chat.length - seenChat;
+  const badge = $("fabBadge");
+  const fab = $("fab");
+  if ($("chatPanel").classList.contains("open") || unread <= 0) {
+    badge.classList.add("hide");
+    seenChat = $("chatPanel").classList.contains("open") ? chat.length : seenChat;
+  } else {
+    badge.classList.remove("hide");
+    setText(badge, String(unread));
+    // Wiggle once when a message actually arrives, so it's noticed.
+    if (unread > lastUnread) { fab.classList.remove("ring"); void fab.offsetWidth; fab.classList.add("ring"); }
+  }
+  lastUnread = unread;
+
+  if (openDiffFile) renderDiff(openDiffFile);
+}
+
+/* ---------------- connector lines ---------------- */
+function drawWires(state, fileRows) {
+  const svg = $("wires");
+  const graph = $("graph");
+  const box = graph.getBoundingClientRect();
+  svg.setAttribute("width", graph.scrollWidth);
+  svg.setAttribute("height", graph.scrollHeight);
+  svg.setAttribute("viewBox", `0 0 ${graph.scrollWidth} ${graph.scrollHeight}`);
+
+  const pEls = new Map([...$("people").children].map((el) => [el.dataset.key, el]));
+  const fEls = new Map([...$("files").children].map((el) => [el.dataset.key, el]));
+  const parts = [];
+
+  // At team scale the uncontested wires become noise. Above a threshold they
+  // recede so the conflict wires still read; focus mode remains the precise tool.
+  const total = fileRows.reduce((n, f) => n + f.touchers.length, 0);
+  const dense = total > 40;
+
+  for (const f of fileRows) {
+    const fe = fEls.get(f.file);
+    if (!fe) continue;
+    const fb = fe.getBoundingClientRect();
+    const x2 = fb.left - box.left;
+    const y2 = fb.top - box.top + fb.height / 2;
+
+    for (const t of f.touchers) {
+      const pe = pEls.get(t.devId);
+      if (!pe) continue;
+      const lit = !focusDev || t.devId === focusDev;
+      const pb = pe.getBoundingClientRect();
+      const x1 = pb.right - box.left;
+      const y1 = pb.top - box.top + pb.height / 2;
+      const mx = x1 + (x2 - x1) / 2;
+      // Colour only where it carries meaning; uncontested wires stay neutral.
+      const stroke = f.level === "hard" ? "var(--red)"
+                   : f.level === "soft" ? "var(--amber)" : "var(--slate-br)";
+      const op = lit ? (f.level ? .8 : dense ? .22 : .9) : .06;
+      parts.push(
+        `<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}"
+           fill="none" stroke="${stroke}" stroke-width="${f.level ? 2 : dense ? 1 : 1.5}"
+           stroke-opacity="${op}" />`,
+        `<circle cx="${x1}" cy="${y1}" r="3" fill="${stroke}" fill-opacity="${lit ? .85 : .1}" />`
+      );
+    }
+  }
+  svg.innerHTML = parts.join("");
+}
+
+/* ---------------- focus mode ---------------- */
+// Click a person to isolate their work: their block and wires stay vivid,
+// everyone else fades back rather than disappearing. Click again to release.
+function toggleFocus(devId) {
+  focusDev = focusDev === devId ? null : devId;
+  const hint = $("focusHint");
+  if (focusDev) {
+    hint.classList.add("on");
+    hint.innerHTML = `showing only <b>${esc(focusDev)}</b>'s changes · click their name again to show everyone`;
+  } else hint.classList.remove("on");
+  if (latest) render(latest);
+}
+
+/* ---------------- diff panel ---------------- */
+function openDiff(file) {
+  openDiffFile = file;
+  renderDiff(file);
+  $("diffPanel").classList.add("open");
+  $("scrim").classList.add("on");
+}
+
+function renderDiff(file) {
+  if (!latest) return;
+  setText($("diffFile"), file);
+  const touchers = latest.devs
+    .map((d) => ({ d, c: d.changes.find((c) => c.file === file) }))
+    .filter((x) => x.c);
+
+  if (!touchers.length) {
+    $("diffBody").innerHTML = `<div class="none">Nobody has pending changes in this file any more.</div>`;
+    return;
+  }
+  const conflict = (latest.conflicts || []).find((c) => c.file === file);
+  const note = conflict
+    ? `<div class="diff-note"><b>${esc(conflict.level)} conflict</b> — ${esc(conflict.reason)}</div>` : "";
+
+  $("diffBody").innerHTML = note + touchers.map(({ d, c }) => `
+    <div class="diff-col">
+      <div class="diff-who">
+        <span class="av">${esc(initials(d.username))}</span>
+        <b>${esc(d.username)}${d.username === me ? " (you)" : ""}</b>
+        <span class="tag">${esc(d.branch || "detached")} · ${esc(c.summary || "")}</span>
+      </div>
+      ${renderPatch(c.patch)}
+    </div>`).join("");
+}
+
+function renderPatch(patch) {
+  if (!patch) return `<div class="none">No diff text available for this change.</div>`;
+  const lines = patch.split("\n").filter(
+    (l) => !/^(index |--- |\+\+\+ |diff --git |new file|deleted file|similarity|rename )/.test(l));
+  return `<pre class="diff">` + lines.map((l) => {
+    const cls = l.startsWith("+") ? "add" : l.startsWith("-") ? "del"
+              : l.startsWith("@@") ? "hh" : "ctx";
+    return `<span class="${cls}">${esc(l) || "&nbsp;"}</span>`;
+  }).join("") + `</pre>`;
+}
+
+/* ---------------- wiring ---------------- */
+socket.on("state", render);
+
+$("recs").addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const id = btn.dataset.id;
+  switch (btn.dataset.act) {
+    case "claim":  socket.emit("claim_task", { taskId: id }); break;
+    case "resolving":
+    case "done":   socket.emit("task_status", { taskId: id, status: btn.dataset.act }); break;
+    case "copy": {
+      const txt = btn.closest(".rec").querySelector(".prompt").dataset.txt || "";
+      navigator.clipboard.writeText(txt).then(() => {
+        const was = btn.textContent;
+        btn.textContent = "Copied ✓";
+        setTimeout(() => (btn.textContent = was), 1500);
+      });
+      break;
+    }
+  }
+});
+
+// One source of truth for the dock's height, so the chat button always rides
+// just above it — collapsed, dragged, or after a window resize. Previously the
+// button was pinned to a fixed offset and floated over the dock's contents.
+function syncDockHeight() {
+  const h = $("dock").getBoundingClientRect().height;
+  document.documentElement.style.setProperty("--dock-h", h + "px");
+}
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(syncDockHeight).observe($("dock"));
+} else {
+  addEventListener("resize", syncDockHeight);
+}
+syncDockHeight();
+
+// Drag the dock's top edge to resize. Collapsing (click the header) still
+// works; the grip is a separate target so the two never fight.
+(function makeDockDraggable() {
+  const dock = $("dock");
+  const grip = $("dockGrip");
+  let startY = 0, startH = 0;
+
+  const onMove = (e) => {
+    const dy = startY - (e.touches ? e.touches[0].clientY : e.clientY);
+    const max = Math.round(innerHeight * 0.8);   // margins keep it clear of the edge
+    const h = Math.min(max, Math.max(42, startH + dy));
+    dock.style.height = h + "px";
+    dock.classList.toggle("collapsed", h <= 46);
+    syncDockHeight();
+    if (latest) drawWires(latest, viewModel(latest));
+  };
+  const onUp = () => {
+    dock.classList.remove("dragging");
+    removeEventListener("pointermove", onMove);
+    removeEventListener("pointerup", onUp);
+    try { localStorage.setItem("ahead.dockH", dock.style.height); } catch {}
+    if (latest) drawWires(latest, viewModel(latest));
+  };
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    startY = e.clientY;
+    startH = dock.getBoundingClientRect().height;
+    dock.classList.add("dragging");
+    addEventListener("pointermove", onMove);
+    addEventListener("pointerup", onUp);
+  });
+  // Double-click the grip to snap back to the default height.
+  grip.addEventListener("dblclick", () => {
+    dock.style.height = "320px";
+    dock.classList.remove("collapsed");
+    if (latest) drawWires(latest, viewModel(latest));
+  });
+  try {
+    const saved = localStorage.getItem("ahead.dockH");
+    if (saved) dock.style.height = saved;
+  } catch {}
+})();
+
+$("filters").addEventListener("click", (e) => {
+  const b = e.target.closest(".fchip");
+  if (!b) return;
+  e.stopPropagation();                     // don't collapse the dock
+  dockFilter = b.dataset.f;
+  [...$("filters").children].forEach((c) => c.classList.toggle("on", c === b));
+  if (latest) render(latest);
+});
+
+$("dockHead").onclick = () => {
+  const dock = $("dock");
+  const collapsing = !dock.classList.contains("collapsed");
+  if (collapsing) {
+    dock.dataset.prevH = dock.style.height || "320px";
+    dock.classList.add("collapsed");
+  } else {
+    dock.classList.remove("collapsed");
+    dock.style.height = dock.dataset.prevH || "320px";
+  }
+  syncDockHeight();
+  requestAnimationFrame(() => latest && drawWires(latest, viewModel(latest)));
+};
+
+function closePanels() {
+  $("diffPanel").classList.remove("open");
+  $("chatPanel").classList.remove("open");
+  $("scrim").classList.remove("on");
+  openDiffFile = null;
+}
+$("scrim").onclick = closePanels;
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = closePanels));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanels(); });
+
+$("fab").onclick = () => {
+  const p = $("chatPanel");
+  const opening = !p.classList.contains("open");
+  closePanels();
+  if (opening) {
+    p.classList.add("open");
+    $("scrim").classList.add("on");
+    seenChat = (latest?.chat || []).length;
+    lastUnread = 0;
+    $("fabBadge").classList.add("hide");
+    $("log").scrollTop = $("log").scrollHeight;
+    $("msg").focus();
+  }
+};
+
+$("msg").addEventListener("keydown", (e) => {
+  const v = $("msg").value.trim();
+  if (e.key !== "Enter" || !v) return;
+  socket.emit("chat", { username: me, text: v });
+  $("msg").value = "";
+});
+
+// Re-draw wires when geometry changes — never re-render the DOM for this.
+addEventListener("resize", () => latest && drawWires(latest, viewModel(latest)));
+$("graphWrap").addEventListener("scroll", () => latest && drawWires(latest, viewModel(latest)));
+
+// Refresh only the relative timestamps. No socket traffic, no re-render, so
+// nothing on screen is torn down on a timer.
+setInterval(() => {
+  if (!latest) return;
+  [...$("recs").children].forEach((el) => {
+    const t = (latest.tasks || []).find((x) => x.id === el.dataset.key);
+    if (t) setText(el.querySelector(".age"), ago(t.createdAt));
+  });
+}, 10000);
+</script>
+</body>
+</html>

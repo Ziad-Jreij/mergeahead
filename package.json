@@ -1,0 +1,25 @@
+{
+  "name": "ahead",
+  "version": "0.1.0",
+  "description": "Live pre-push collaboration layer for git teams",
+  "type": "module",
+  "scripts": {
+    "server": "node server/index.js",
+    "connector": "node connector/index.js",
+    "test": "node test-e2e.js",
+    "mcp": "node connector/mcp.js",
+    "start": "bash scripts/start.sh",
+    "stop": "bash scripts/stop.sh",
+    "demo": "bash scripts/demo-setup.sh /tmp/aheaddemo",
+    "loadtest": "node scripts/load-test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.71.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "chokidar": "^4.0.3",
+    "express": "^5.1.0",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
+    "zod": "^4.4.3"
+  }
+}
