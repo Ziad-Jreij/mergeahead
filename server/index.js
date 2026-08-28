@@ -11,6 +11,7 @@ import { dirname, join } from "path";
 import { detectAll, detectAllSemantic } from "./conflicts.js";
 import { proposeTask, proposeAdvisories, taskKey } from "./advisor.js";
 import { summary as aiSummary, banner as aiBanner } from "./aiStatus.js";
+import * as store from "./store.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 4000;
@@ -60,6 +61,7 @@ app.get("/healthz", (_req, res) => {
     ok: true,
     uptimeSec: Math.round(process.uptime()),
     tokenAuth: Boolean(SHARED_TOKEN),
+    stateFile: store.stateFile,
     ai: aiSummary(),
     rooms,
   });
@@ -79,6 +81,28 @@ app.use(express.static(join(__dirname, "..", "dashboard")));
 //   refineTimer:  Timeout|null,
 // }
 const state = new Map();
+
+store.configure(() => state);
+
+// Rehydrate tasks, chat and per-developer git position from the last run, so a
+// restart doesn't erase who is handling what. Live diffs are deliberately not
+// restored — connectors resend them on reconnect.
+function restore() {
+  const saved = store.load();
+  if (!saved) return;
+  let tasks = 0;
+  for (const [repoId, data] of Object.entries(saved)) {
+    const repo = getRepo(repoId);
+    repo.tasks = data.tasks || [];
+    repo.chat = data.chat || [];
+    repo.metaByDev = data.metaByDev || {};
+    // Everyone starts offline with an empty tree; their connector fills it in.
+    for (const devId of Object.keys(repo.metaByDev)) repo.pendingByDev[devId] = [];
+    tasks += repo.tasks.filter((t) => t.status !== "done").length;
+  }
+  const repos = Object.keys(saved).length;
+  if (repos) console.log(`[ahead] restored ${repos} repo(s), ${tasks} live recommendation(s) from ${store.stateFile}`);
+}
 
 function getRepo(repoId) {
   if (!state.has(repoId)) {
@@ -146,6 +170,7 @@ function snapshot(repoId) {
 
 function broadcast(repoId) {
   io.to(repoId).emit("state", snapshot(repoId));
+  store.save();   // debounced; see server/store.js
 }
 
 // Recompute the fast heuristic and broadcast immediately, then schedule the
@@ -533,6 +558,23 @@ async function verifyApiKey() {
     );
   }
 }
+
+// Flush state before going away, so an intentional restart loses nothing at all
+// (the debounced save may still be pending). Handles systemd stop/restart.
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[ahead] ${signal} — saving state and shutting down`);
+  store.flush();
+  httpServer.close(() => process.exit(0));
+  // Don't hang forever on lingering websockets.
+  setTimeout(() => process.exit(0), 2000).unref?.();
+}
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+
+restore();
 
 httpServer.listen(PORT, () => {
   console.log(`Ahead sync server on http://localhost:${PORT}`);

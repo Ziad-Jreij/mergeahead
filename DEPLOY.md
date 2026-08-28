@@ -136,10 +136,15 @@ systemctl status ahead --no-pager
 
 Logs: `journalctl -u ahead -f`
 
-> **Restart wipes state.** Tasks, claims and chat live in memory
-> (`PRODUCTION.md` P0-6). `Restart=always` means a crash silently loses every
-> claim. For a one-day test that's fine — just know that if the dock empties
-> unexpectedly, check `systemctl status ahead` before assuming a logic bug.
+> **State survives restarts.** Tasks, claims and chat are written to
+> `.ahead-state.json` beside the code (override with `AHEAD_STATE_FILE`) and
+> flushed on shutdown, so a `systemctl restart` or a crash keeps ownership
+> intact. Restored tasks show as `stale` until connectors reconnect — that is
+> deliberate: until a working tree reports in, the server genuinely doesn't know
+> whether the conflict still exists. They return to `claimed` automatically.
+>
+> Back this file up if the test runs over several days: `cp .ahead-state.json`
+> somewhere, or add it to whatever snapshots the VM.
 
 ---
 

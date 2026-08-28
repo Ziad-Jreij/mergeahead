@@ -5,3 +5,4 @@ node_modules/
 
 .ahead-pids
 .ahead-logs/
+.ahead-state.json

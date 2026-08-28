@@ -354,8 +354,14 @@ Ordered so each phase leaves the system in a shippable state.
 - ✅ P1-5 chat and finished-task arrays bounded
 - ✅ Branch/commit/push detection with no working-tree change (`pollGitIdentity()`
   in `connector/index.js`) — a stale branch silently mis-timed every `horizon`
-- ⬜ P0-8 `git init`, first commit, CI running `node test-e2e.js`
-- ⬜ P0-6 SQLite persistence for tasks and chat
+- ✅ P0-6 persistence for tasks, chat and dev git position (`server/store.js`),
+  with graceful flush on SIGTERM/SIGINT. **Not SQLite** — an atomic JSON file.
+  better-sqlite3 is a native module (build tools on the VM, and a compile
+  failure at deploy time on the one component whose job is surviving restarts),
+  Node 20 has no built-in `node:sqlite`, and the data is tens of KB that we
+  never query. Revisit if state needs querying or passes a megabyte
+- ✅ P0-8 `git init` + baseline commit
+- ⬜ CI running `node test-e2e.js` (needs a remote)
 
 **Ship gate:** restart the server mid-session — every claim survives. Run a normal
 day and read the actual dollar figure from logged usage.

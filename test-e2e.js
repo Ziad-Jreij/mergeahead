@@ -296,7 +296,99 @@ async function main() {
   await tokenAuthCase();
   await mcpCase();
   await claimedTaskSurvivesOfflineCase();
+  await restartPreservesClaimsCase();
   console.log("\n✓ all cases passed");
+}
+
+// A server restart must not erase who is handling what. "▸ alice is handling
+// this" is the entire coordination signal; losing it on a crash or a deploy
+// silently un-assigns work the team believes is owned.
+//
+// Restored tasks come back `stale` on purpose — until connectors reconnect the
+// server genuinely does not know the current tree — and return to `claimed`,
+// same id and owner, once the conflict is reported again.
+async function restartPreservesClaimsCase() {
+  const { unlinkSync, existsSync } = await import("fs");
+  const file = "/tmp/ahead-test-state.json";
+  if (existsSync(file)) unlinkSync(file);
+
+  process.env.PORT = "4105";
+  process.env.AHEAD_STATE_FILE = file;
+  process.env.AHEAD_SAVE_DEBOUNCE_MS = "150";
+  delete process.env.AHEAD_TOKEN;
+
+  const join = (port, username, asConnector) =>
+    new Promise((resolve) => {
+      const sock = io(`http://localhost:${port}`, { transports: ["websocket"] });
+      sock.on("connect", () => {
+        sock.emit("join", {
+          repoId: REPO, username, asConnector, branch: "main",
+          base: { ref: "origin/main", sha: "base1", ahead: 1 },
+        });
+        resolve(sock);
+      });
+    });
+
+  const hunk = [{ start: 10, end: 20 }];
+
+  // --- first run: raise a conflict, claim it, say something in chat ---
+  let mod = await import("./server/index.js?restart1");
+  await new Promise((r) => setTimeout(r, 300));
+  let alice = await join(4105, "alice", true);
+  let bob = await join(4105, "bob", true);
+  let viewer = await join(4105, "alice", false);
+  await new Promise((r) => setTimeout(r, 200));
+
+  alice.emit("changes", { changes: [change("src/auth.py", hunk)] });
+  bob.emit("changes", { changes: [change("src/auth.py", hunk)] });
+  let state = await nextState(viewer, (s) => s.tasks.length >= 1, "task raised");
+  const taskId = state.tasks.find((t) => t.kind === "conflict").id;
+
+  const claimed = nextState(viewer, (s) => s.tasks.find((t) => t.id === taskId)?.status === "claimed", "claimed");
+  viewer.emit("claim_task", { taskId });
+  await claimed;
+  viewer.emit("chat", { username: "alice", text: "taking auth.py" });
+  await new Promise((r) => setTimeout(r, 500));
+
+  // --- restart ---
+  [alice, bob, viewer].forEach((s) => s.close());
+  const { flush } = await import("./server/store.js");
+  flush();
+  mod.io.close();
+  mod.httpServer.close();
+  await new Promise((r) => setTimeout(r, 400));
+
+  mod = await import("./server/index.js?restart2");
+  await new Promise((r) => setTimeout(r, 400));
+  viewer = await join(4105, "alice", false);
+  state = await nextState(viewer, () => true, "restored snapshot");
+
+  const restored = state.tasks.find((t) => t.id === taskId);
+  assert(restored, "a claimed task survives a server restart");
+  assert(restored.owner === "alice", "the restored task keeps its owner");
+  assert(state.chat.some((c) => c.text === "taking auth.py"), "chat survives a restart");
+
+  // --- connectors come back with the same work ---
+  alice = await join(4105, "alice", true);
+  bob = await join(4105, "bob", true);
+  await new Promise((r) => setTimeout(r, 200));
+  alice.emit("changes", { changes: [change("src/auth.py", hunk)] });
+  bob.emit("changes", { changes: [change("src/auth.py", hunk)] });
+
+  state = await nextState(viewer, (s) => s.tasks.find((t) => t.id === taskId)?.status === "claimed", "re-claimed");
+  assert(
+    state.tasks.filter((t) => t.key === "conflict:src/auth.py" && t.status !== "done").length === 1,
+    "restoring does not duplicate the task"
+  );
+  assert(state.tasks.find((t) => t.id === taskId).owner === "alice", "ownership survives restart + reconnect");
+
+  [alice, bob, viewer].forEach((s) => s.close());
+  mod.io.close();
+  mod.httpServer.close();
+  if (existsSync(file)) unlinkSync(file);
+  delete process.env.AHEAD_STATE_FILE;
+  delete process.env.AHEAD_SAVE_DEBOUNCE_MS;
+  await new Promise((r) => setTimeout(r, 200));
 }
 
 // A claimed task must not silently close just because the other developer's
