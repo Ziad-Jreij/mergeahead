@@ -61,7 +61,7 @@ app.get("/healthz", (_req, res) => {
     ok: true,
     uptimeSec: Math.round(process.uptime()),
     tokenAuth: Boolean(SHARED_TOKEN),
-    stateFile: store.stateFile,
+    stateFile: store.stateFile(),
     ai: aiSummary(),
     rooms,
   });
@@ -101,7 +101,7 @@ function restore() {
     tasks += repo.tasks.filter((t) => t.status !== "done").length;
   }
   const repos = Object.keys(saved).length;
-  if (repos) console.log(`[ahead] restored ${repos} repo(s), ${tasks} live recommendation(s) from ${store.stateFile}`);
+  if (repos) console.log(`[ahead] restored ${repos} repo(s), ${tasks} live recommendation(s) from ${store.stateFile()}`);
 }
 
 function getRepo(repoId) {

@@ -10,6 +10,12 @@
 import { io } from "socket.io-client";
 
 const PORT = 4100;
+// Never touch the real state file. Without this the suite both inherits tasks
+// from its own previous run (so "task starts open and unowned" fails on the
+// second run) and overwrites the state of any server actually running in this
+// directory.
+process.env.AHEAD_STATE_FILE = `/tmp/ahead-e2e-state.${process.pid}.json`;
+
 // Pin the refine pacing: production defaults to a multi-second window to keep
 // the API bill bounded, which would make every assertion here wait on a timer.
 process.env.AHEAD_REFINE_DEBOUNCE_MS = "150";
@@ -74,7 +80,14 @@ const change = (file, hunks) => ({
   patch: `@@ synthetic diff for ${file} @@`,
 });
 
+const suiteStateFile = process.env.AHEAD_STATE_FILE;
+
 async function main() {
+  // Fresh slate every run — a leftover state file would restore tasks from the
+  // previous run and invalidate the lifecycle assertions below.
+  const { existsSync: ex, unlinkSync: rm } = await import("fs");
+  if (ex(process.env.AHEAD_STATE_FILE)) rm(process.env.AHEAD_STATE_FILE);
+
   const BASE = { ref: "origin/main", sha: "base111", ahead: 1 };
   const alice = await connect("alice", true, { branch: "main", base: BASE, remote: "git@x:team/app.git" });
   const bob = await connect("bob", true, { branch: "main", base: BASE, remote: "git@x:team/app.git" });
@@ -297,6 +310,11 @@ async function main() {
   await mcpCase();
   await claimedTaskSurvivesOfflineCase();
   await restartPreservesClaimsCase();
+
+  // Don't leave a state file behind in /tmp on every run.
+  const fs = await import("fs");
+  if (fs.existsSync(suiteStateFile)) fs.unlinkSync(suiteStateFile);
+
   console.log("\n✓ all cases passed");
 }
 
@@ -386,7 +404,7 @@ async function restartPreservesClaimsCase() {
   mod.io.close();
   mod.httpServer.close();
   if (existsSync(file)) unlinkSync(file);
-  delete process.env.AHEAD_STATE_FILE;
+  process.env.AHEAD_STATE_FILE = suiteStateFile;
   delete process.env.AHEAD_SAVE_DEBOUNCE_MS;
   await new Promise((r) => setTimeout(r, 200));
 }

@@ -24,8 +24,14 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const FILE = process.env.AHEAD_STATE_FILE || join(root, ".ahead-state.json");
-const SAVE_DEBOUNCE_MS = Number(process.env.AHEAD_SAVE_DEBOUNCE_MS || 2000);
+
+// Resolved per call, not captured at import. A module-level constant is read
+// once, at first import — so anything that sets AHEAD_STATE_FILE later (a test
+// isolating itself, a restart under a different config) was silently ignored
+// and kept writing to the original path.
+const stateFilePath = () =>
+  process.env.AHEAD_STATE_FILE || join(root, ".ahead-state.json");
+const saveDebounceMs = () => Number(process.env.AHEAD_SAVE_DEBOUNCE_MS || 2000);
 
 // Keep the file bounded. Finished tasks are useful for a short while (an owner
 // glancing back at what they just closed), not forever.
@@ -67,10 +73,11 @@ function serialize() {
 // file, so write beside the target and rename over it.
 function writeNow() {
   if (!source) return;
-  const tmp = `${FILE}.tmp`;
+  const file = stateFilePath();
+  const tmp = `${file}.tmp`;
   try {
     writeFileSync(tmp, JSON.stringify(serialize()), "utf8");
-    renameSync(tmp, FILE);
+    renameSync(tmp, file);
   } catch (err) {
     console.error("[ahead] could not save state:", err.message);
     try { unlinkSync(tmp); } catch {}
@@ -79,7 +86,7 @@ function writeNow() {
 
 export function save() {
   clearTimeout(timer);
-  timer = setTimeout(writeNow, SAVE_DEBOUNCE_MS);
+  timer = setTimeout(writeNow, saveDebounceMs());
   timer.unref?.();
 }
 
@@ -91,9 +98,10 @@ export function flush() {
 // Returns { repoId: { tasks, chat, metaByDev } } or null. Never throws: a
 // corrupt or unreadable state file must not stop the server from starting.
 export function load() {
-  if (!existsSync(FILE)) return null;
+  const file = stateFilePath();
+  if (!existsSync(file)) return null;
   try {
-    const data = JSON.parse(readFileSync(FILE, "utf8"));
+    const data = JSON.parse(readFileSync(file, "utf8"));
     if (!data || data.version !== 1 || !data.repos) return null;
     return data.repos;
   } catch (err) {
@@ -102,4 +110,4 @@ export function load() {
   }
 }
 
-export const stateFile = FILE;
+export { stateFilePath as stateFile };
