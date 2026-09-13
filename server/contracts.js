@@ -326,10 +326,59 @@ ${patch}`,
   }
 }
 
-// Extract across every changed file in one push.
+// Files that cannot define a public contract, so extraction on them is pure
+// noise and pure cost.
+//
+// Found by backtesting real history: a heading in ROADMAP.md was reported as a
+// `behaviour_changed` breaking contract. It is a markdown document. Prose has no
+// callers.
+//
+// Deliberately NOT skipped: .sql, .graphql, .proto, .yaml, .json. Those often
+// ARE the contract — schemas, migrations, OpenAPI specs, message shapes — and
+// they are exactly the cross-service cases a compiler would never catch.
+const NOT_EXTRACTABLE =
+  /(^|\/)(LICENSE|NOTICE|CODEOWNERS|\.gitignore|\.editorconfig|\.npmrc)$|\.(md|markdown|rst|txt|adoc|log|lock|png|jpe?g|gif|svg|ico|pdf|woff2?|ttf|map)$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/i;
+
+export function isExtractable(file) {
+  return Boolean(file) && !NOT_EXTRACTABLE.test(file);
+}
+
+// One change, seen from two files, is still one change.
+//
+// Backtesting surfaced `store.stateFile` reported from the call site and
+// `stateFile` from the definition — the same property-to-method change, twice.
+// Two warnings for one fact is the kind of small, constant noise that erodes
+// trust in a pre-edit hook faster than a single bad miss does.
+//
+// Collapse on the last path segment, keeping the most confident and preferring
+// a `removed`/`renamed` verdict over a vaguer one, since that is the entry that
+// tells a reader what to do.
+const CONF_RANK = { high: 3, medium: 2, low: 1 };
+const KIND_RANK = { removed: 5, renamed: 5, signature_changed: 4, type_changed: 3, behaviour_changed: 2, added: 1 };
+
+export function dedupe(changes) {
+  const best = new Map();
+  for (const c of changes) {
+    const key = String(c.symbol || "").split(".").pop().toLowerCase();
+    if (!key) continue;
+    const prev = best.get(key);
+    if (!prev) {
+      best.set(key, c);
+      continue;
+    }
+    const score = (x) => (CONF_RANK[x.confidence] || 0) * 10 + (KIND_RANK[x.kind] || 0);
+    if (score(c) > score(prev)) best.set(key, c);
+  }
+  return [...best.values()];
+}
+
+// Extract across every changed file in one push. Skips files that cannot carry
+// a contract before spending a call on them.
 export async function extractAll(changes, meta = {}) {
   const results = await Promise.all(
-    (changes || []).map((c) => extractSemantic(c.file, c.patch, meta))
+    (changes || [])
+      .filter((c) => isExtractable(c.file))
+      .map((c) => extractSemantic(c.file, c.patch, meta))
   );
-  return results.flat();
+  return dedupe(results.flat());
 }

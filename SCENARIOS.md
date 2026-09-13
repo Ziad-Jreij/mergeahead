@@ -123,7 +123,9 @@ back to it.
 | X10 | Model returns malformed JSON | Falls back to heuristic, logged not swallowed | 🟡 |
 | X11 | Purely internal refactor | Returns no contract changes | ⬜ untested |
 | X12 | Diff exceeds the 20000-char cap | Truncated; extraction degrades honestly | ⬜ untested |
-| X13 | Binary / generated file | Should not be extracted at all | ⬜ **gap** |
+| X13 | Documentation, lock files, binaries | Never extracted — no contract, and no call spent | ✅ |
+| X14 | Schema / migration / OpenAPI files | Still extracted — these often ARE the contract | ✅ |
+| X15 | Same change seen from two files | Collapses to one finding | ✅ |
 
 > X6 is deliberate. The heuristic finds definition-shaped lines, so field changes
 > are invisible to it - and a field change was the flagship case in the roadmap's

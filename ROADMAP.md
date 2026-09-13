@@ -213,6 +213,17 @@ Each phase ends in a gate that can fail. A gate that cannot fail is not a gate.
 
 ### Phase 0 — Validate *(~1 week, no product code)*
 
+> **Partially run.** `scripts/backtest.mjs` walks real commit history and reports
+> how often extraction would fire. On this repo's own last 10 commits: **1 true
+> catch** (`store.stateFile` changed property → method, which really did break two
+> call sites), **1 marginal**, **0 clear false positives** after filtering, and
+> **20% of commits** would fire the hook. Cost **$0.0027/file**, ~$0.01 per commit.
+>
+> That is a promising ratio but **not yet the number that decides the business
+> case.** This repo has one author actively refactoring internals — the opposite
+> of a team doing feature work. The figure that matters must come from a real
+> multi-developer repo, which is still the open Phase 0 task.
+
 Walk 6–12 months of real git history. For each merged PR, find changed exported
 symbols; check whether another branch, open in an overlapping window, added or
 changed a dependant.

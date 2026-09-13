@@ -319,6 +319,7 @@ async function main() {
   await mirrorCase();
   await preEditHookCase();
   await modelShapeCase();
+  await extractionHygieneCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
@@ -765,6 +766,39 @@ async function modelShapeCase() {
   assert(
     !supportsAdaptiveThinking("some-unknown-model"),
     "an unknown model gets the conservative shape rather than a 400"
+  );
+}
+
+// Extraction hygiene — both rules came from backtesting real commit history
+// rather than from reasoning, and both are noise controls (ROADMAP.md R3).
+async function extractionHygieneCase() {
+  const { isExtractable, dedupe } = await import("./server/contracts.js");
+
+  // A markdown heading was reported as a breaking `behaviour_changed` contract
+  // change. Prose has no callers. Filtering also cut the calls on a 10-commit
+  // backtest by a third, so this is a cost control as much as a noise one.
+  for (const f of ["ROADMAP.md", "docs/guide.rst", "LICENSE", "notes.txt", "logo.png", "package-lock.json"]) {
+    assert(!isExtractable(f), `${f} defines no contract and is never extracted`);
+  }
+
+  // Deliberately still extracted: these often ARE the contract, and they are
+  // exactly the cross-service cases a compiler never catches.
+  for (const f of ["server/store.js", "db/schema.sql", "api/openapi.yaml", "migrations/001.sql"]) {
+    assert(isExtractable(f), `${f} can carry a contract and is extracted`);
+  }
+
+  // One change seen from two files is one change. Backtesting reported
+  // `store.stateFile` from the call site and `stateFile` from the definition -
+  // the same property-to-method change, twice.
+  const merged = dedupe([
+    { symbol: "store.stateFile", kind: "signature_changed", confidence: "high", file: "server/index.js" },
+    { symbol: "stateFile", kind: "type_changed", confidence: "high", file: "server/store.js" },
+    { symbol: "login", kind: "removed", confidence: "high", file: "auth.py" },
+  ]);
+  assert(merged.length === 2, "the same symbol seen from two files collapses to one finding");
+  assert(
+    merged.some((m) => m.symbol === "login"),
+    "deduping does not drop unrelated symbols"
   );
 }
 
