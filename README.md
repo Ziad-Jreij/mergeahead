@@ -60,6 +60,7 @@ stale — delete `.ahead-pids` and start again.
 | `npm start` | Server + all connectors, prints the dashboard URLs |
 | `npm stop` | Stops everything `npm start` began |
 | `npm run demo` | Recreates the throwaway demo repos in `/tmp/aheaddemo` |
+| `npm run demo:contract` | **The contract guard end to end** — real git, real push, real hooks, ~1 minute |
 | `npm test` | The offline end-to-end suite |
 | `npm run loadtest -- 8 6` | Simulates 8 developers holding 6 files each |
 

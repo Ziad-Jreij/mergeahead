@@ -64,7 +64,9 @@ async function identity() {
 // That split is the durability rule from ROADMAP.md R5 expressed in the wiring
 // rather than only in the registry. It is also what keeps extraction affordable:
 // a handful of calls per developer per day instead of one per keystroke.
-let lastContractHead = null;
+// branch@head as last REPORTED to the server. The poll below compares against
+// this, and nothing else — see pollGitIdentity() for why that matters.
+let lastContractIdentity = null;
 
 async function reportContracts(force = false) {
   const [head, branch, base] = await Promise.all([
@@ -73,8 +75,11 @@ async function reportContracts(force = false) {
     getBaseInfo(repoPath),
   ]);
   if (!head) return;
-  if (!force && head === lastContractHead) return;
-  lastContractHead = head;
+  // Branch as well as head: checking out another branch at the same commit
+  // changes which registry entry this developer's work belongs to.
+  const identity = `${branch}@${head}`;
+  if (!force && identity === lastContractIdentity) return;
+  lastContractIdentity = identity;
 
   // Nothing committed on top of the merge-base means nothing durable to report.
   // Send an empty set anyway: that is how the server learns a branch was
@@ -182,12 +187,24 @@ socket.on("connect_error", (e) =>
 // seconds, and it catches commits and pushes too, not just checkouts. Emits
 // only when something actually changed, so it never wakes the server (or the
 // model) on its own.
-let lastIdentity = null;
-
+// Compared against what was last REPORTED, not against a baseline this poll
+// takes for itself.
+//
+// It used to record its own baseline lazily, on its first tick — five seconds
+// after startup. Whatever git state existed at that moment was treated as
+// already known, so a commit made in that window was silently absorbed and
+// never reported: the branch's contracts never reached the registry, with no
+// error anywhere. Found by scripts/contract-demo.sh, which commits two seconds
+// after the connector connects; a developer who starts the daemon and commits
+// straight away hits exactly the same thing.
+//
+// reportContracts(true) runs on connect and sets lastContractIdentity from the
+// same git read it reports on, so there is no gap between "known" and "sent".
 async function pollGitIdentity() {
+  if (lastContractIdentity === null) return; // connect-time report not done yet
   const [branch, head] = await Promise.all([getBranch(repoPath), getHead(repoPath)]);
   const identity = `${branch}@${head}`;
-  if (lastIdentity !== null && identity !== lastIdentity) {
+  if (identity !== lastContractIdentity) {
     console.log(`[ahead] git state changed → ${branch || "detached"} ${(head || "").slice(0, 7)}`);
     schedule();
     // A commit, push, checkout or rebase all change what this branch contributes
@@ -196,7 +213,6 @@ async function pollGitIdentity() {
       console.error("[ahead] contract report failed:", e.message)
     );
   }
-  lastIdentity = identity;
 }
 
 const identityTimer = setInterval(() => {

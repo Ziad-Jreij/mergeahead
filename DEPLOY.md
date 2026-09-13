@@ -1,38 +1,61 @@
 # DEPLOY.md — running Ahead on a VM for a two-person test
 
-The setup you picked: **one small always-on cloud VM** hosting the sync server,
-**two clones of a shared GitHub repo** (one per machine), **Haiku for
-classification, Opus for the advisor**, and all four layers exercised.
+What this test is for: finding out whether the **contract guard** works between two
+real people — whether one developer's agent writes different code because Ahead told
+it about a contract the other developer is changing on their branch.
 
-Follow this top to bottom. It takes about 20 minutes.
+Setup: **one small always-on VM** hosting the sync server, **two clones of a shared
+GitHub repo** (one per machine), each developer running a connector and the two
+Claude Code hooks.
 
-> **Scope.** This is a *trusted two-person test*, not a hardened deployment.
-> Auth is one shared token, state is in memory, and there is no TLS unless you
-> add the reverse proxy in §7. `PRODUCTION.md` covers what that leaves open —
-> read §5 (Security) before you point this at a repo you care about.
+Follow this top to bottom. It takes about 30 minutes.
+
+> **Scope.** This is a *trusted two-person test*, not a hardened deployment. Auth is
+> one shared token, and there is no TLS unless you add the reverse proxy in §7.
+> `PRODUCTION.md` §5 covers what that leaves open.
+>
+> **What leaves your machines.** Your branches' diffs go to the VM, and from the VM to
+> the Anthropic API for contract extraction. Agree to that with your colleague — and,
+> for a company repository, with whoever owns that decision — before you start.
+
+---
+
+## 0. Rehearse it on one machine first
+
+Before touching a VM, watch the whole thing work locally. One command, real git, real
+hooks, about a minute, roughly a cent of API usage:
+
+```bash
+npm run demo:contract
+```
+
+It stages: alice reshapes a contract on her branch and pushes → bob's session opens
+with a briefing → bob's agent is about to write code against the old contract and the
+hook warns → proof that git would have merged both branches cleanly while the code
+breaks → alice's branch lands and the warnings stop.
+
+If that doesn't work locally, nothing below will. See §12.
 
 ---
 
 ## 1. The VM
 
-Anything small works — 1 vCPU / 1 GB is plenty for ten people, let alone two.
-Ubuntu 22.04+ or Debian 12+.
+Anything small works — 1 vCPU / 1 GB is plenty. Ubuntu 22.04+ or Debian 12+.
 
 ```bash
 # on the VM
 sudo apt update && sudo apt install -y git curl
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs
-node -v            # must be 18+; 20+ recommended
+node -v            # 20+
 ```
 
-Ahead's server does **not** need a clone of your repo — it only receives parsed
-diffs. Just the code:
+The server does **not** need a clone of your project — it only receives diffs. Just
+Ahead:
 
 ```bash
-git clone <your-ahead-repo> ~/ahead     # or scp the folder up
-cd ~/ahead
-npm install
+git clone git@github.com:Ziad-Jreij/ahead.git ~/ahead
+cd ~/ahead && npm install
 ```
 
 ---
@@ -42,25 +65,26 @@ npm install
 ```bash
 cd ~/ahead
 cp .env.example .env
-openssl rand -hex 16        # copy this, it is your AHEAD_TOKEN
+openssl rand -hex 16        # copy this — it is your AHEAD_TOKEN
 nano .env
+chmod 600 .env
 ```
 
-Set these three:
+Set:
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-...
 AHEAD_TOKEN=<the hex string you just generated>
-AHEAD_CLASSIFY_MODEL=claude-haiku-4-5
 ```
 
-`AHEAD_ADVISOR_MODEL` already defaults to `claude-opus-5`, which is the split you
-chose. `.env` is loaded automatically and is gitignored — keep it that way.
+The model defaults are already right: `claude-haiku-4-5` for extraction (runs on every
+push, cheap), `claude-opus-5` only for the legacy advisor.
 
-**`AHEAD_TOKEN` is not optional here.** The moment this port is reachable from
-another machine, an unset token means anyone who finds it can read your team's
-uncommitted source. The server prints `shared-token auth: OFF` at boot if you
-forget.
+**The API key lives on the VM only.** Extraction happens server-side, so the
+developer machines never need it. One key, one place.
+
+**`AHEAD_TOKEN` is not optional.** Without it, anyone who finds the port can read your
+branches' diffs. The server prints `shared-token auth: OFF` at boot if it's missing.
 
 ---
 
@@ -70,7 +94,7 @@ forget.
 npm run server
 ```
 
-You want to see exactly this shape:
+You want exactly this:
 
 ```
 Ahead sync server on http://localhost:4000
@@ -79,25 +103,15 @@ Ahead sync server on http://localhost:4000
 [ahead] Anthropic API reachable (claude-haiku-4-5) — semantic conflicts + advisor: ON
 ```
 
-That last line is a real API call made at boot. If the key is wrong you get:
-
-```
-[ahead] Anthropic API check FAILED (401): ...
-[ahead] running degraded: line-overlap conflicts + template tasks.
-```
-
-which is the whole point — you find out now, not three hours into the test when
-the advisor quietly produces template text.
-
-Ctrl-C once you've seen it.
+That last line is a real API call made at boot. A bad key gives
+`Anthropic API check FAILED (401)` — which is the point: you find out now, not an
+hour into the test wondering why nothing is being caught. Ctrl-C once you've seen it.
 
 ---
 
 ## 4. Firewall
 
-Open **only** port 4000, and if your provider supports it, only to your two home
-IPs. Everything travels on this one port — websocket and dashboard share an
-origin.
+Open only port 4000, ideally only to your two IPs.
 
 ```bash
 sudo ufw allow OpenSSH
@@ -131,20 +145,20 @@ UNIT
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now ahead
-systemctl status ahead --no-pager
+journalctl -u ahead -f
 ```
 
-Logs: `journalctl -u ahead -f`
+**Keep that journal open during the test.** Every push produces a line like:
 
-> **State survives restarts.** Tasks, claims and chat are written to
-> `.ahead-state.json` beside the code (override with `AHEAD_STATE_FILE`) and
-> flushed on shutdown, so a `systemctl restart` or a crash keeps ownership
-> intact. Restored tasks show as `stale` until connectors reconnect — that is
-> deliberate: until a working tree reports in, the server genuinely doesn't know
-> whether the conflict still exists. They return to `claimed` automatically.
->
-> Back this file up if the test runs over several days: `cp .ahead-state.json`
-> somewhere, or add it to whatever snapshots the VM.
+```
+[ahead] registry: alice@alice/sso -> 4 contract change(s), 2 breaking
+```
+
+It's the fastest way to see whether a push was understood.
+
+> **Restarts.** The contract registry is held in memory, but connectors re-send their
+> branch contracts every time they reconnect, so a restart repopulates it within
+> seconds. Nothing to back up for this test.
 
 ---
 
@@ -154,43 +168,17 @@ Logs: `journalctl -u ahead -f`
 curl -s http://<vm-ip>:4000/healthz | python3 -m json.tool
 ```
 
-```json
-{
-  "ok": true,
-  "tokenAuth": true,
-  "ai": {
-    "keyPresent": true,
-    "reachable": true,
-    "calls": 47,
-    "failures": 0,
-    "byModel": {
-      "claude-haiku-4-5": { "calls": 44, "inputTokens": 38210, "estimatedUsd": 0.0912 },
-      "claude-opus-5":    { "calls": 3,  "inputTokens": 4102,  "estimatedUsd": 0.1284 }
-    },
-    "estimatedUsd": 0.2196,
-    "banner": null
-  },
-  "rooms": [{ "repoId": "team-project", "devs": 2, "online": 2, "conflicts": 1, "liveTasks": 1 }]
-}
-```
-
-**Check this at the end of your first session.** It is measured from real
-`usage` on every call, so it replaces the estimates in `PRODUCTION.md` §3 with
-your actual number. If it is wildly higher than the $3–8/day estimate, raise
-`AHEAD_REFINE_DEBOUNCE_MS` before changing anything else.
-
-`banner` is non-null whenever the AI layer is degraded — the dashboard shows the
-same text in an amber strip across the top.
+Look at `ai.calls`, `ai.failures`, and `ai.estimatedUsd` — measured from real token
+usage on every call. Extraction runs **per push, per changed code file**, so a normal
+day for two people should cost cents. `ai.failures` should be 0; if it isn't,
+`ai.lastError` says why.
 
 ---
 
 ## 7. Optional: TLS
 
-Plain HTTP over the public internet means your uncommitted source crosses the
-network in the clear. For a one-afternoon test on a locked-down firewall that
-may be an acceptable risk; for anything recurring it isn't.
-
-Point a subdomain at the VM, then:
+Plain HTTP means your diffs cross the network in the clear. Fine for a locked-down
+afternoon test; not for anything recurring.
 
 ```bash
 sudo apt install -y caddy
@@ -200,155 +188,162 @@ ahead.example.com {
 }
 CADDY
 sudo systemctl restart caddy
+sudo ufw delete allow 4000/tcp
 ```
 
-Caddy gets a certificate automatically. Then close 4000 to the world
-(`sudo ufw delete allow 4000/tcp`) and use `https://ahead.example.com` as
-`AHEAD_SERVER` everywhere below.
+Then use `https://ahead.example.com` as `AHEAD_SERVER` below.
 
 ---
 
-## 8. Each developer's machine
+## 8. Each developer's machine: the connector
 
-Both of you clone the **same** GitHub repo, and each runs a connector against
-your own clone. Pick distinct usernames — the username *is* the identity.
+Both of you clone the **same** project repository, plus Ahead. Distinct usernames —
+the username is the identity.
 
 ```bash
-git clone git@github.com:yourorg/yourproject.git ~/work/yourproject
-git clone <your-ahead-repo> ~/ahead && cd ~/ahead && npm install
+git clone <your-project-repo> ~/work/project
+git clone git@github.com:Ziad-Jreij/ahead.git ~/ahead && (cd ~/ahead && npm install)
 
+# put these two in your shell profile
 export AHEAD_TOKEN=<the same hex string>
 export AHEAD_SERVER=http://<vm-ip>:4000
 
-node connector/index.js ~/work/yourproject alice team-project "$AHEAD_SERVER"
+node ~/ahead/connector/index.js ~/work/project alice team-project "$AHEAD_SERVER"
 ```
 
-Your colleague does the same with their name:
+Your colleague runs the same with their own username. **The third argument
+(`team-project`) must match** — that's the room.
 
-```bash
-node connector/index.js ~/work/yourproject <their-name> team-project "$AHEAD_SERVER"
-```
-
-Both must use the **same repo id** (`team-project`) — that's the room.
-
-Expected output:
+Expected:
 
 ```
-[ahead] watching /home/alice/work/yourproject
 [ahead] connected to http://<vm-ip>:4000 as alice (team-project)
-[ahead] main · 0 file(s) pending
+[ahead] branch contracts: 0 file(s) on main (pushed)
 ```
 
-Put the two exports in your shell profile so you don't retype them.
+Leave it running for the whole test. It is what writes the local mirror the hooks
+read — **no connector, no warnings**, silently.
 
 ---
 
-## 9. Dashboards
+## 9. Each developer's machine: the hooks
 
-One tab each:
+In `~/work/project/.claude/settings.local.json` (the `.local` file is gitignored, so
+this stays on your machine):
 
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/YOU/ahead/hooks/session-start.sh",
+            "args": ["${CLAUDE_PROJECT_DIR}"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/YOU/ahead/hooks/pre-edit.sh",
+            "args": ["${CLAUDE_PROJECT_DIR}"],
+            "timeout": 5,
+            "statusMessage": "Checking team contracts…"
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
-http://<vm-ip>:4000/?repo=team-project&me=alice&token=<token>
-http://<vm-ip>:4000/?repo=team-project&me=<their-name>&token=<token>
-```
 
-> The token in the URL is `PRODUCTION.md` S1 — it lands in browser history.
-> Acceptable for this test; do not paste these URLs into a shared channel.
+Use absolute paths. Open Claude Code in `~/work/project` and run `/hooks` to confirm
+both are registered.
 
-Use `me=` matching your connector username **exactly**, or task ownership and
-"my tasks" won't line up.
+**Uninstall** is deleting that file. The hooks never block an edit on any path —
+worst case, they stay silent.
 
----
-
-## 10. Register the MCP server (your own agent)
-
-From inside your work repo, on each machine:
-
-```bash
-cd ~/work/yourproject
-claude mcp add ahead -- node ~/ahead/connector/mcp.js alice team-project http://<vm-ip>:4000
-```
-
-The MCP server needs `AHEAD_TOKEN` in its environment too — it joins the same
-room. If your shell profile exports it, Claude Code inherits it.
-
-Then, inside Claude Code:
-
-- *"Who else is editing src/auth.py right now?"* → `whos_editing`
-- *"What is my team working on?"* → `get_teammate_changes`
-- *"Pull my open Ahead task"* → `my_open_tasks`, which returns the paste-ready prompt
+Optional extras, not needed for the test: the dashboard
+(`http://<vm-ip>:4000/?repo=team-project&me=alice&token=<token>`) and the MCP server
+(`hooks/README.md` and `README.md`).
 
 ---
 
-## 11. The test script — proving all four layers
+## 10. The test
 
-Do these in order. Each maps to one of the goals you picked.
+Two of you: **A** makes the contract change, **B** writes code that depends on it.
+Swap roles for a second round.
 
-### A. Plumbing
-1. Both connectors up, both dashboards open. Each of you appears as a block.
-2. Edit any file in your clone, save. Your chip appears within ~1s on **both**
-   dashboards. This is the heuristic layer — it must feel instant.
-3. Close your laptop lid for five minutes, reopen. You should reappear, and any
-   claimed task must still be there with your name on it.
+### Round 1 — does the warning fire, and does the agent listen?
 
-### B. Conflict detection accuracy
-4. **Both edit the same file, different functions.** Expect amber (`soft`).
-5. **Both edit the same lines.** Expect red (`hard`), within a few seconds.
-6. **The real test:** you rename a function; your colleague edits a *different*
-   function that calls it. Line ranges don't overlap, so the heuristic says
-   `soft` — the semantic layer should promote it to `hard` and name both symbols
-   in the reason. This is the thing line-based tools cannot do.
-7. **The inverse:** both edit genuinely unrelated functions in one file. The
-   model should *clear* it. If it doesn't, that's a false positive worth noting.
+1. **A**, on a new branch, makes a real contract change to code other files use:
+   rename or remove a public function, remove or rename a field, change a required
+   parameter, rename an endpoint or a CSV/DB column. Commit and **push**.
+   *(Saving isn't enough. Contracts come from commits, on purpose — an uncommitted
+   edit might still be reverted.)*
+2. Watch the VM journal for `registry: A@branch -> N contract change(s), M breaking`.
+   Usually under 15 seconds.
+3. **B**, on their own branch, starts a **new** Claude Code session in the project.
+4. **B** asks their agent for something that naturally uses the old contract —
+   **without mentioning A's change.** Describe a feature, not the symbol.
+5. Watch what the agent writes. The transcript shows the hook's context when it
+   fires. **The question that matters: did the agent write against the new shape
+   because of it?**
 
-> The semantic verdict lands a few seconds after the instant one, by design. The
-> chip changing colour a moment later is the model correcting the heuristic.
+### Round 2 — is the silence right?
 
-### C. Advisor prompt quality
-8. When the red conflict raises a card, read the **description** first — does it
-   make sense without opening the diff?
-9. Click **Claim**. Your colleague's dashboard should immediately show
-   "▸ alice is handling this."
-10. **Copy prompt**, paste into your own Claude Code in your clone. Judge it
-    honestly: did it name the right file and symbols? Was it self-contained? Did
-    your agent produce a sensible fix without you adding context?
-11. Reconcile for real. With both of you online, the task should flip to done and
-    leave the dock on its own.
+6. **B** asks for work unrelated to A's change → no warning.
+7. **A** edits a contract but **doesn't commit** → B gets nothing (by design).
+8. **B** changes contracts on their own branch → B isn't warned about their own work.
 
-> **Known limit, expect it:** with 3+ people on one file the prompt is addressed
-> to the alphabetically-first two developers, not necessarily to you
-> (`PRODUCTION.md` P0-3). With two people it's always right — which is why this
-> test is worth running before that gets fixed.
+### Round 3 — does it let go?
 
-### D. Agent integration
-12. Before editing anything, ask your Claude Code *"who else is editing
-    src/auth.py?"* and confirm it sees your colleague's live, uncommitted work.
-13. Ask it to *"pull my open Ahead task"* and act on it directly, without the
-    dashboard round-trip.
+9. **A** merges their branch into main and pushes. B's warnings should stop within
+   ~15 seconds.
+   **If you merge through a GitHub PR instead**, A must `git fetch` afterwards — the
+   connector learns a branch landed from A's local refs, and it doesn't fetch on its
+   own. (Known limit; worth noting if it bites.)
+
+### Round 4 — an hour of normal work
+
+10. Both of you work normally on real tasks for an hour with everything running.
+    Write down **every** warning either of you sees.
 
 ---
 
-## 12. What to write down
+## 11. What to write down
 
-Worth capturing while it's fresh — this is what decides Phase 2 priorities:
+This is the evidence. Be strict.
 
-- `curl /healthz` at the end: **actual dollars spent**.
-- Every conflict the classifier got **wrong** in either direction (missed a real
-  one; flagged unrelated code). Note the file and roughly what each of you did.
-- For each advisor prompt: was it usable verbatim, usable after editing, or not
-  usable?
-- Anything that made either of you distrust the display.
+| Record | Why |
+|---|---|
+| **Catches** — warnings that changed what the agent wrote | The number the product lives or dies on |
+| **Useful but ignored** — right warning, agent carried on anyway | Delivery problem, not an extraction problem |
+| **False alarms** — symbol, the note, why it was wrong | The number that gets it uninstalled |
+| **Misses** — a contract changed and no warning came | Check the journal line: extraction or matching? |
+| Time from push to `registry:` line | Should be seconds |
+| `curl /healthz` at the end: `estimatedUsd`, `failures` | Real cost |
+
+For each false alarm, one question decides it: *would the other developer have had to
+edit their code?* If not, it's noise, however true the note is.
 
 ---
 
-## 13. Troubleshooting
+## 12. Troubleshooting
 
-| Symptom | Cause | Fix |
+| Symptom | Likely cause | Check |
 |---|---|---|
-| Connector exits: `server rejected this connector` | Token mismatch | Same `AHEAD_TOKEN` on VM and both machines |
-| Dashboard connects but shows nobody | Wrong repo id, or dashboard token missing | Room name must match the connector's third argument; add `&token=` |
-| Chips appear, conflicts never go beyond line-overlap | AI layer degraded | Amber banner on the dashboard says why; `curl /healthz` for detail |
-| Amber banner: rate limiting | Too many calls | Raise `AHEAD_REFINE_DEBOUNCE_MS` |
-| No `pushed` event after pushing | HEAD not on a remote branch yet | Confirm `git branch -r --contains HEAD` is non-empty |
-| Connector busy on a big repo | Watcher follows build output | Stop background builds during the test (`PRODUCTION.md` P1-2) |
-| Everything vanished at once | Server restarted; state is in memory | `journalctl -u ahead -n 50` |
+| Connector exits: `server rejected this connector` | Token mismatch | Same `AHEAD_TOKEN` on the VM and both machines |
+| Pushed, but no `registry:` line in the journal | Branch has no commits ahead of main, or extraction failed | Connector log says `branch contracts: N file(s)`; `curl /healthz` → `ai.lastError` |
+| `registry:` line says `0 breaking` | Nothing another file would have to edit — often correct | Read what changed; config values and copy are deliberately not breaking |
+| Journal shows it, B's hook stays silent | B's connector not running, or hook path wrong | `ls ~/.cache/ahead/*/symbols.txt` should be non-empty on B's machine; `/hooks` in Claude Code |
+| Hook fires on everything | False alarms | Record them — that is exactly the data §11 asks for |
+| Warnings don't stop after merging | Merged via GitHub without fetching | `git fetch` on the machine of the developer whose branch merged |
+| `npm run demo:contract` fails | Local setup | Logs are in `/tmp/ahead-contract-demo/logs/` |

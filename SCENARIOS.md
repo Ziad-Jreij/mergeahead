@@ -33,6 +33,7 @@ Watches one working tree. Read-only against the repo.
 | C4 | Detached HEAD | `branch: null`, dashboard shows "detached" | 🟡 |
 | C5 | Developer switches branch | New branch reported within `AHEAD_GIT_POLL_MS` | 🟡 |
 | C5b | **Branch switch with no file edit** | `git checkout -b` leaves the tree byte-identical and the watcher ignores `.git/`, so nothing fired and the stale branch was reported indefinitely — mis-timing every `horizon`. Now caught by `pollGitIdentity()` | 🟡 verified by hand |
+| C5d | **Commit within the first seconds after the connector starts** | Reported. Used to be silently absorbed: the identity poll took its baseline on its first 5s tick, so anything committed before then was treated as already known and never reached the registry | 🟡 verified by `npm run demo:contract` |
 | C5c | **Commit or push with no working-tree change** | Same root cause: HEAD moves, no file event, so `pushed` never fired. Same fix | 🟡 verified by hand |
 | C6 | File edited, then reverted | Change disappears from the snapshot | 🟡 |
 | C7 | **Untracked (brand new) file** | Should appear as a whole-file change | ⬜ **gap** — `git diff HEAD` skips it; needs `git status --porcelain` |
