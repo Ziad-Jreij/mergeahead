@@ -231,6 +231,10 @@ It is NOT: local variables, private helpers, internal refactors, comments,
 formatting, tests, or logging. If a diff only touches those, return no changes.
 An empty list is the correct and common answer — most diffs change nothing public.
 
+Report at most the 8 most significant changes in one diff. A large diff with
+dozens of findings is almost always one underlying change described many times —
+name the underlying change instead.
+
 Three exclusions people get wrong, so be explicit about them:
 - A name starting with an underscore is private by convention. Never report it,
   not even as "added". If you find yourself writing that something is private,
@@ -242,12 +246,40 @@ Three exclusions people get wrong, so be explicit about them:
 - A file under a tests directory, or a function named test_*, defines no public
   contract.
 
-For each change, set "breaking" true when code elsewhere using the old form would
-now be wrong. That covers all three of: it stops compiling, it throws at runtime,
-and — the one people miss — it still runs but now means something different. A
-field that keeps its type while changing meaning (a user id that becomes an
-account id) is breaking, and it is the most dangerous kind, because nothing
-catches it.
+THE TEST FOR "breaking" — apply it literally, and reject anything that fails it:
+
+    Would a developer on another branch have to EDIT THEIR CODE
+    because of this change?
+
+Not "does the system behave differently". Not "is this important". Whether some
+other file has to be modified.
+
+breaking = true:
+- a function, class, method or constant removed or renamed — callers must change
+- a signature change that invalidates existing calls — a required parameter
+  added, a parameter removed or reordered
+- a field renamed, removed, or retyped — readers must change
+- a return shape changed — consumers must change
+- an endpoint, route, event name or queue name removed or renamed
+- a schema change: a column added, removed, renamed, or reordered
+- a value whose MEANING changed so that callers must now use it differently —
+  e.g. a field that held a user id now holds an account id, so users.get(x)
+  must become accounts.get(x). This is the dangerous one, because it compiles
+  and passes tests.
+
+breaking = false (report as non-breaking, or not at all):
+- configuration values, thresholds, hyperparameters, model names, timeouts,
+  retry counts, feature flags. The system behaves differently; no caller is
+  edited.
+- user-facing text, labels, copy, prompts, branding, translations
+- internal logic rewritten behind the same interface
+- reordering or adding internal steps in a workflow, rule, or pipeline
+- data rows added, removed or changed — as opposed to the SCHEMA of that data
+- logging, metrics emitted, comments, formatting
+- anything private by convention (a leading underscore)
+
+If you cannot name the edit another developer would have to make, it is not
+breaking. Say so by setting breaking false rather than by reaching for a reason.
 
 Be conservative. Report only what the diff actually shows. A diff carries limited
 surrounding context, so where you cannot see enough to be sure, still report the
@@ -274,7 +306,11 @@ export async function extractSemantic(file, patch, { branch, username } = {}) {
     const response = await client.messages.create(
       {
         model,
-        max_tokens: 4000,
+        // A commit with many findings truncated the JSON mid-string at 4000,
+        // which surfaces as a parse failure and silently degrades that file to
+        // the heuristic. The 8-item cap in the prompt is the real fix; this is
+        // the margin behind it.
+        max_tokens: 8000,
         // Shape depends on the model: adaptive thinking and effort are 4.6+
         // only, and a hard 400 on anything older. See server/model.js.
         ...requestShape(model, {

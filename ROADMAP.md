@@ -223,6 +223,24 @@ Each phase ends in a gate that can fail. A gate that cannot fail is not a gate.
 > case.** This repo has one author actively refactoring internals — the opposite
 > of a team doing feature work. The figure that matters must come from a real
 > multi-developer repo, which is still the open Phase 0 task.
+>
+> **Second repo, and a prompt fix it forced.** A 28-commit backtest of a Rasa
+> chatbot application fired on **71% of commits** — well past the 50% line this
+> roadmap sets for "stop and fix extraction first". Most of it was not contract
+> change at all: hyperparameters, thresholds, copy edits, workflow reordering, and
+> data rows. The cause was the prompt's own definition of `breaking`, which
+> included "still runs but means something different" and so could not tell a
+> semantic change from a tuning change.
+>
+> The criterion is now literal: *would a developer on another branch have to edit
+> their code?* A targeted re-test on the exact files that produced the noise came
+> back **7/7** — four noise cases now quiet, three real catches kept, including CSV
+> *rows* added (quiet) versus CSV *columns* renamed (breaking) — for $0.03. The
+> known-answer eval held at 8/8, so the subtle same-type-different-meaning case
+> survived the tightening.
+>
+> **Not yet measured:** the post-fix firing rate across the whole repo. That is
+> one more full backtest (~$0.80 for these 28 commits).
 
 Walk 6–12 months of real git history. For each merged PR, find changed exported
 symbols; check whether another branch, open in an overlapping window, added or
