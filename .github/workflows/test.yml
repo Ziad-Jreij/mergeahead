@@ -1,0 +1,61 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+
+    # The suite boots real servers on fixed ports and drives real git repos, so
+    # it is slower than a unit test but exercises the actual socket protocol,
+    # the MCP server over stdio, and git itself. Ten minutes is generous; if it
+    # ever approaches that, something is hanging rather than running slowly.
+    timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20 is the floor we support (README says 18+, but store.js and the
+        # connector rely on behaviour we only test from 20). 22 catches
+        # breakage from newer Node before users hit it.
+        node: [20, 22]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - run: npm ci
+
+      # The suite shells out to git and commits to throwaway repos, so git needs
+      # an identity on a clean runner.
+      - name: Configure git
+        run: |
+          git config --global user.email "ci@ahead.local"
+          git config --global user.name "Ahead CI"
+
+      # Explicitly unset so the suite takes the offline path and never spends
+      # money or depends on network. Every layer must degrade to heuristics.
+      - name: Run end-to-end suite
+        env:
+          ANTHROPIC_API_KEY: ""
+          AHEAD_TOKEN: ""
+        run: node test-e2e.js
+
+      # The read-only boundary is the product's security story and a one-line
+      # answer in an enterprise security review. It is worth failing the build
+      # over, not just documenting.
+      - name: Assert the advisor cannot act
+        run: |
+          if grep -nE "^\s*import .*(child_process|[\"']fs[\"']|node:fs)" \
+               server/advisor.js server/contracts.js; then
+            echo "::error::advisor/contracts imported fs or child_process - the read-only boundary is broken (CLAUDE.md)"
+            exit 1
+          fi
+          echo "read-only boundary intact"

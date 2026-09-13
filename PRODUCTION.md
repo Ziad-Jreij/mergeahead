@@ -368,12 +368,13 @@ Ordered so each phase leaves the system in a shippable state.
   Node 20 has no built-in `node:sqlite`, and the data is tens of KB that we
   never query. Revisit if state needs querying or passes a megabyte
 - ✅ P0-8 `git init` + baseline commit
-- ⬜ CI running `node test-e2e.js` (needs a remote)
+- ✅ CI running `node test-e2e.js` on Node 20 and 22, offline, plus a build-
+  failing assertion that the advisor never imports `fs` or `child_process`
 
 **Ship gate:** restart the server mid-session — every claim survives. Run a normal
 day and read the actual dollar figure from logged usage.
 
-> **Status:** everything except persistence and version control is done. The
+> **Status:** Phase 1 complete. The
 > dollar figure is now measurable — `curl /healthz` reports real token usage and
 > an estimated cost per model. `DEPLOY.md` is the runbook.
 
