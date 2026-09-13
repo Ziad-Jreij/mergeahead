@@ -312,6 +312,7 @@ async function main() {
   await restartPreservesClaimsCase();
   await contractExtractionCase();
   await registryCase();
+  await mirrorCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
@@ -537,6 +538,79 @@ async function registryCase() {
   );
 
   assert(summary(build(), { excludeDev: "bob" }).length === 2, "summary lists one row per symbol");
+}
+
+// The local state mirror (ROADMAP.md Phase 1.3) — what makes the pre-edit hook
+// affordable. Measured on the dev machine:
+//
+//   node -e ''                      43 ms   <- startup alone
+//   node + import the registry      53 ms   <- over the 50ms budget, no work done
+//   grep -F -f against 500 symbols   6 ms
+//
+// So the hook cannot boot Node on every edit however fast the matching is.
+// symbols.txt is the cheap gate; state.json is only read on the rare edit that
+// mentions something.
+async function mirrorCase() {
+  const { write, read, mirrorDir, project } = await import("./connector/mirror.js");
+  const { fromEntries, match } = await import("./server/registry.js");
+  const { readFileSync, rmSync, existsSync } = await import("fs");
+  const { mkdtempSync } = await import("fs");
+  const { tmpdir } = await import("os");
+  const { join } = await import("path");
+
+  const cache = mkdtempSync(join(tmpdir(), "ahead-cache-"));
+  process.env.AHEAD_CACHE_DIR = cache;
+
+  const repo = "/tmp/ahead-mirror-test-repo";
+  const snapshot = {
+    repoId: "team",
+    registry: [
+      {
+        symbol: "Session.user", kind: "removed", file: "auth/session.py", breaking: true,
+        confidence: "high", username: "alice", branch: "alice/sso", durability: "pushed",
+        replacement: "Session.user_id", note: "Session.user replaced by user_id: str.",
+      },
+      {
+        symbol: "login", kind: "removed", file: "auth/session.py", breaking: true,
+        confidence: "high", username: "alice", branch: "alice/sso", durability: "pushed",
+        replacement: "authenticate", note: "login() deprecated in favour of authenticate().",
+      },
+      {
+        symbol: "ownThing", kind: "added", file: "x.py", breaking: false,
+        confidence: "high", username: "bob", branch: "bob/admin", durability: "pushed", note: "mine",
+      },
+    ],
+  };
+
+  const { dir, symbolCount } = write(repo, snapshot, { me: "bob" });
+  assert(symbolCount === 2, "mirror excludes the reader's own branch from the gate file");
+  assert(mirrorDir(repo) === dir, "mirror path is derivable from the repo path alone");
+  assert(!dir.startsWith(repo), "mirror lives outside the repo - the connector stays read-only");
+
+  const gate = readFileSync(join(dir, "symbols.txt"), "utf8");
+  assert(gate.includes("Session.user") && gate.includes("login"), "gate file lists the symbols");
+  assert(!gate.includes("ownThing"), "gate file excludes the reader's own symbols");
+
+  const state = read(repo);
+  assert(state.contracts.length === 2, "state.json round-trips");
+  assert(state.contracts[0].note, "state.json keeps the note the hook will show");
+
+  // The sharp edge that prompted fromEntries(): upsert() keys by dev+branch and
+  // replaces wholesale, so the obvious per-contract loop keeps only the last.
+  const reg = fromEntries(state.contracts);
+  const naive = `from auth.session import login\ndef recent(session): return session.user.email\n`;
+  assert(
+    match(reg, naive, { excludeDev: "bob" }).length === 2,
+    "fromEntries rebuilds every symbol - a per-contract upsert loop would drop all but the last"
+  );
+
+  // A corrupt mirror must never break somebody's edit.
+  const { writeFileSync } = await import("fs");
+  writeFileSync(join(dir, "state.json"), "{ not json");
+  assert(read(repo) === null, "a corrupt mirror reads as null rather than throwing");
+
+  rmSync(cache, { recursive: true, force: true });
+  delete process.env.AHEAD_CACHE_DIR;
 }
 
 // A server restart must not erase who is handling what. "▸ alice is handling

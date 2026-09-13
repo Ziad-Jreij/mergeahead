@@ -149,6 +149,25 @@ rollout.
 |---|---|
 | Hook latency | **p99 < 50 ms** — reads a local file, never the network |
 | API calls on the edit path | **zero** |
+| | |
+
+**Measured, and it forced the design.** On a normal dev machine:
+
+| | |
+|---|---|
+| `node -e ''` | **43 ms** — startup alone |
+| `node` + import the registry | **53 ms** — over budget before any work |
+| `grep -F -f` against 500 symbols | **6 ms** |
+| registry match, 1000 symbols in-process | 15 ms |
+
+A hook that boots Node on every edit **cannot** meet the budget, however fast the
+matching is. So the hook is two-stage: `grep` a precomputed `symbols.txt` first
+and exit (~6 ms, the overwhelmingly common path), and only start Node — to rank,
+explain, and apply the qualified-name rules — on the rare edit that mentions
+something. Slow path measured at ~75 ms total, paid only when there is genuinely
+something to say.
+
+This is why `connector/mirror.js` writes **two** files rather than one.
 | Noise | silent unless durable signal says otherwise |
 | Install | one command |
 | **Uninstall** | **one command** — and documented as prominently as install |
@@ -211,7 +230,7 @@ examples from the customer's own codebase for the demo.**
 |---|---|
 | 1.1 | **Symbol extraction** — diff → changed exported surface, with a confidence score |
 | 1.2 | **Registry** — symbol → who, which branch, what new shape, **weighted by durability** (pushed > committed > uncommitted; uncommitted never raises an alert) |
-| 1.3 | **Local state mirror** — daemon writes latest team picture to a local file |
+| 1.3 | **Local state mirror** — daemon writes the team picture to two local files: `symbols.txt` (the cheap gate) and `state.json` (the full answer). Outside the repo, so the connector stays read-only |
 | 1.4 | **`PreToolUse` hook** — the acute check, reading 1.3. Zero network |
 | 1.5 | **`SessionStart` hook** — the briefing that provides value on ordinary days |
 | 1.6 | **Prevented-break log** (R2) |
