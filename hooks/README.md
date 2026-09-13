@@ -140,6 +140,32 @@ alone opens the gate.
 positive costs one wasted 92 ms slow path. A gate false negative costs a missed
 contract break, which is the whole product.
 
+## The prevented-break log
+
+Whenever a hook actually says something, it records it: a warning with the file,
+the symbols, the branch, and the few lines that touched the stale contract; or a
+briefing with the symbols it named. The silent path records nothing and costs
+nothing.
+
+```bash
+npm run prevented -- /path/to/repo        # last 7 days, or add a day count
+```
+
+The report checks each warned file **as it is on disk now**:
+
+| | |
+|---|---|
+| `heeded` | the file no longer depends on any symbol it was warned about |
+| `stale` | it still depends on at least one — ignored, or not fixed yet |
+| `absent` | the file isn't on disk — the write was rejected, or deleted |
+
+`heeded` is evidence, not proof — the code may have changed for another reason.
+What it never does is overclaim the other way: a file that still names the stale
+symbol is never counted as a catch.
+
+The log stays on the developer's machine, next to the local mirror in the user
+cache directory. It is not in the repository and it is never sent to the server.
+
 ## Known limits
 
 - A symbol reached only through an alias (`s = get_session()` then `s.user`) is

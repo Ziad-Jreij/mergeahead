@@ -322,6 +322,7 @@ async function main() {
   await extractionHygieneCase();
   await mergedBranchCase();
   await sessionStartCase();
+  await eventLogCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
@@ -936,6 +937,97 @@ async function sessionStartCase() {
   if (prev === undefined) delete process.env.AHEAD_CACHE_DIR;
   else process.env.AHEAD_CACHE_DIR = prev;
   rmSync(cache, { recursive: true, force: true });
+}
+
+// The prevented-break log (ROADMAP.md Phase 1.6, R2) - the evidence that a
+// warning changed what got written. Driven through the real hooks, then judged
+// against files on disk exactly as `npm run prevented` does.
+//
+// The property guarded hardest is the one that keeps the evidence honest: code
+// that still depends on the stale contract is never counted as a catch.
+async function eventLogCase() {
+  const { execFileSync } = await import("child_process");
+  const { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } = await import("fs");
+  const { tmpdir } = await import("os");
+  const { join } = await import("path");
+  const { write } = await import("./connector/mirror.js");
+  const { read, outcomes, logPath } = await import("./connector/eventlog.js");
+
+  const cache = mkdtempSync(join(tmpdir(), "ahead-log-"));
+  const repo = mkdtempSync(join(tmpdir(), "ahead-log-repo-"));
+  mkdirSync(join(repo, "api"));
+  const env = { ...process.env, AHEAD_CACHE_DIR: cache };
+  const prev = process.env.AHEAD_CACHE_DIR;
+  process.env.AHEAD_CACHE_DIR = cache;
+
+  const contract = (over) => ({
+    kind: "renamed", file: "auth/session.py", breaking: true, confidence: "high",
+    username: "alice", branch: "alice/sso", durability: "pushed", note: "n", ...over,
+  });
+  write(repo, {
+    repoId: "t",
+    registry: [
+      contract({ symbol: "Session.user", replacement: "Session.user_id" }),
+      contract({ symbol: "login", replacement: "authenticate" }),
+    ],
+  }, { me: "bob" });
+
+  const hook = (script, payload) =>
+    execFileSync("bash", [script, repo], { input: JSON.stringify(payload), env, encoding: "utf8" });
+  const edit = (file, content) => ({
+    hook_event_name: "PreToolUse", cwd: repo, tool_name: "Write",
+    tool_input: { file_path: join(repo, file), content },
+  });
+  const naive = "from auth.session import login\n\ndef f(session):\n    return session.user.email\n";
+  const fixed = "from auth.session import authenticate\n\ndef f(session):\n    return lookup(session.user_id)\n";
+
+  hook("hooks/pre-edit.sh", edit("api/health.py", "def healthz():\n    return 1\n"));
+  assert(read(repo).length === 0, "a silent edit writes nothing to the log");
+
+  hook("hooks/pre-edit.sh", edit("api/admin.py", naive));
+  hook("hooks/pre-edit.sh", edit("api/admin.py", naive)); // the same warning again
+  hook("hooks/pre-edit.sh", edit("api/users.py", naive));
+  hook("hooks/pre-edit.sh", edit("api/reports.py", naive));
+
+  const warnings = read(repo).filter((e) => e.type === "warning");
+  assert(warnings.length === 4, "every warning actually given is recorded");
+  assert(warnings[0].hits.some((h) => h.symbol === "Session.user"), "the record names the symbol warned about");
+  assert(
+    warnings[0].excerpt.some((l) => l.includes("session.user.email")),
+    "the record keeps the lines that touched the stale contract"
+  );
+  assert(!logPath(repo).startsWith(repo), "the log lives outside the repository");
+
+  // What happened next, on disk.
+  writeFileSync(join(repo, "api/admin.py"), naive); // warning ignored
+  writeFileSync(join(repo, "api/users.py"), fixed); // rewritten against the new shape
+  // api/reports.py is never written
+
+  const rows = outcomes(repo, read(repo));
+  const row = (f, sym) => rows.find((r) => r.rel === f && r.symbol === sym);
+  assert(
+    row("api/admin.py", "Session.user")?.outcome === "stale",
+    "code still using the stale contract is never counted as a catch"
+  );
+  assert(row("api/admin.py", "Session.user")?.times === 2, "repeated warnings on one file collapse into one row");
+  assert(row("api/users.py", "Session.user")?.outcome === "heeded", "code rewritten against the new shape counts as heeded");
+  assert(row("api/users.py", "login")?.outcome === "heeded", "... for every symbol it was warned about");
+  assert(row("api/reports.py", "login")?.outcome === "absent", "a file that was never written is absent, not heeded");
+
+  hook("hooks/session-start.sh", { hook_event_name: "SessionStart", cwd: repo });
+  const briefings = read(repo).filter((e) => e.type === "briefing");
+  assert(
+    briefings.length === 1 && briefings[0].symbols.includes("login"),
+    "a briefing is logged as exposure, with the symbols it named"
+  );
+
+  appendFileSync(logPath(repo), '{"type":"warning","at":1,"hits":[{"sym');
+  assert(read(repo).length === 5, "a line torn by a crash mid-append is skipped; the rest still reads");
+
+  if (prev === undefined) delete process.env.AHEAD_CACHE_DIR;
+  else process.env.AHEAD_CACHE_DIR = prev;
+  rmSync(cache, { recursive: true, force: true });
+  rmSync(repo, { recursive: true, force: true });
 }
 
 // A server restart must not erase who is handling what. "▸ alice is handling

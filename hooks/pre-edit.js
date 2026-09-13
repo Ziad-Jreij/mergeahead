@@ -19,6 +19,7 @@
 
 import { read } from "../connector/mirror.js";
 import { fromEntries, match } from "../server/registry.js";
+import { append, excerpt } from "../connector/eventlog.js";
 
 const MAX_SHOWN = 3;
 
@@ -102,6 +103,25 @@ async function main() {
   // above catches it; if it does not, the developer is working in an unrelated
   // part of the file and does not need telling.
   if (!hits.length) return;
+
+  // Record it — the prevented-break log (ROADMAP.md 1.6). Only reached when
+  // something is actually being said, so the silent path pays nothing. Never
+  // throws: a log that cannot be written must not cost the developer the warning.
+  append(repo, {
+    type: "warning",
+    me: state.me || null,
+    tool: toolName,
+    file: String(input.file_path || ""),
+    hits: hits.map((h) => ({
+      symbol: h.symbol,
+      kind: h.kind,
+      branch: h.branch,
+      username: h.username,
+      durability: h.durability,
+      replacement: h.replacement || null,
+    })),
+    excerpt: excerpt(text, hits.map((h) => h.symbol)),
+  });
 
   process.stdout.write(
     JSON.stringify({

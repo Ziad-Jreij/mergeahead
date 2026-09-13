@@ -19,6 +19,7 @@
 
 import { read } from "../connector/mirror.js";
 import { fromEntries, briefing } from "../server/registry.js";
+import { append } from "../connector/eventlog.js";
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -45,6 +46,16 @@ async function main() {
 
   const text = briefing(fromEntries(state.contracts), { excludeDev: state.me || undefined });
   if (!text) return;
+
+  // Logged as exposure, not as a catch: a briefing tells the agent something,
+  // but only a warning on a specific edit can be checked against what was written.
+  append(repo, {
+    type: "briefing",
+    me: state.me || null,
+    symbols: state.contracts
+      .filter((c) => c.breaking && c.username !== state.me && c.durability !== "uncommitted")
+      .map((c) => c.symbol),
+  });
 
   process.stdout.write(
     JSON.stringify({

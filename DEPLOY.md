@@ -331,6 +331,17 @@ This is the evidence. Be strict.
 | Time from push to `registry:` line | Should be seconds |
 | `curl /healthz` at the end: `estimatedUsd`, `failures` | Real cost |
 
+> **Most of this fills itself.** Every warning is recorded on the machine that
+> received it. At the end, each of you runs:
+>
+> ```bash
+> npm run prevented -- ~/work/project
+> ```
+>
+> `heeded` means the file no longer depends on the stale contract; `stale` means it
+> still does. It can't tell you *why* the code changed, so still note the catches you
+> watched happen — and false alarms, which only a human can judge.
+
 For each false alarm, one question decides it: *would the other developer have had to
 edit their code?* If not, it's noise, however true the note is.
 

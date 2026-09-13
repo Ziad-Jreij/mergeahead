@@ -269,7 +269,7 @@ examples from the customer's own codebase for the demo.**
 | 1.3 | ✅ **Local state mirror** — daemon writes the team picture to two local files: `symbols.txt` (the cheap gate) and `state.json` (the full answer). Outside the repo, so the connector stays read-only |
 | 1.4 | ✅ **`PreToolUse` hook** — the acute check, reading 1.3. Zero network |
 | 1.5 | ✅ **`SessionStart` hook** — the briefing that provides value on ordinary days |
-| 1.6 | **Prevented-break log** (R2) |
+| 1.6 | ✅ **Prevented-break log** (R2) — every warning recorded on the developer's machine; `npm run prevented` checks whether the code still depends on the stale contract |
 | 1.7 | Repoint advisor: "do these overlap?" → "does this break a dependant?" |
 
 > **Gate:** it catches a real contract break on the team's own work, before the

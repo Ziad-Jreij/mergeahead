@@ -12,7 +12,8 @@
     "stop": "bash scripts/stop.sh",
     "demo": "bash scripts/demo-setup.sh /tmp/aheaddemo",
     "loadtest": "node scripts/load-test.js",
-    "demo:contract": "bash scripts/contract-demo.sh"
+    "demo:contract": "bash scripts/contract-demo.sh",
+    "prevented": "node scripts/prevented.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",

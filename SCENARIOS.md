@@ -193,6 +193,14 @@ How the registry reaches an agent. Advisory only; never blocks.
 | H18 | SessionStart, own branch only | Silent | ✅ |
 | H19 | SessionStart, uncommitted only | Silent (R5) | ✅ |
 | H20 | SessionStart, malformed stdin | Falls back to `${CLAUDE_PROJECT_DIR}` arg | ✅ |
+| H21 | **A warning is given** | Recorded with symbol, branch and the lines that touched it | ✅ |
+| H22 | Silent edit | Nothing recorded — the fast path never starts Node | ✅ |
+| H23 | **File still uses the stale contract** | `stale` — never counted as a catch | ✅ |
+| H24 | File rewritten against the new shape | `heeded` | ✅ |
+| H25 | Warned file never written | `absent`, not `heeded` | ✅ |
+| H26 | Same warning fired repeatedly | One row, with a count | ✅ |
+| H27 | Log line torn by a crash | Skipped; the rest still reads | ✅ |
+| H28 | Log cannot be written | Warning still delivered; logging swallows its own failure | 🟡 coded, untested |
 
 > **H8 is the one to watch.** The gate greps fixed strings; the matcher applies
 > qualified-name rules. If the gate is ever stricter, warnings vanish with no
