@@ -3,6 +3,13 @@
 Companion to `CLAUDE.md` (what Ahead is and why it's shaped this way) and
 `SCENARIOS.md` (what each layer must handle, with an honest status column).
 
+> **Read `ROADMAP.md` first.** The product has been repositioned from a
+> pre-push conflict dashboard to a cross-branch contract guard for teams of
+> coding agents. The hardening work below still applies — it is the same
+> server, connector, advisor and read-only boundary — but the *feature* being
+> hardened has changed. Items here that refer to conflict detection as the
+> headline are superseded.
+
 This document answers one question: **what stands between the current MVP and ten
 people on one repo trusting it during a working day.**
 

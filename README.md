@@ -197,6 +197,18 @@ memory, so stopping it clears every pending change, task and claim — developer
 own working trees are untouched, and connectors repopulate the picture within a
 second of it coming back.
 
+## Where this is going
+
+`ROADMAP.md` is the product plan. Short version: the pre-push dashboard below is
+being repositioned into an **agent coordination layer**. An agent can read your
+repo; it cannot read your teammate's unmerged branch. Ahead closes that gap by
+tracking which *contracts* are in flight across every branch and telling each
+developer's agent before it writes code against a stale one.
+
+The infrastructure here — server, connector, MCP, advisor, read-only boundary —
+is what that product is built from. `ROADMAP.md` covers the phases, the risk
+register (platform risk first), and the commercial plans.
+
 ## Running it on a server with your team
 
 `DEPLOY.md` is the step-by-step runbook: provision a small VM, configure the
