@@ -226,6 +226,13 @@ examples from the customer's own codebase for the demo.**
 
 ### Phase 1 — Contract guard, one language, one agent *(~4–6 weeks)*
 
+> **Extraction validated (8/8) against the real API.** `scripts/extract-eval.mjs`
+> is the harness. It finds `Session.user → user_id` (which the heuristic provably
+> cannot), gets `breaking` right in both directions on signature changes, and
+> catches the subtle case nothing else does: a field whose *type* is unchanged
+> but whose *meaning* changed. Measured cost **$0.0016/call on Haiku 4.5** —
+> about 3× cheaper than the estimate in §3, so a push costs well under a cent.
+
 | # | Work |
 |---|---|
 | 1.1 | **Symbol extraction** — diff → changed exported surface, with a confidence score |

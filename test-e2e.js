@@ -25,7 +25,11 @@ const URL = `http://localhost:${PORT}`;
 const REPO = "test-repo";
 
 process.env.PORT = String(PORT);
-delete process.env.ANTHROPIC_API_KEY; // stub: force offline fallbacks
+// Stub: force offline fallbacks. Assignment, NOT `delete` — deleting makes the
+// variable undefined, which is exactly the condition server/env.js uses to fill
+// it from .env. The delete worked only while no .env existed; the moment a real
+// key landed, this "stub" quietly re-enabled live API calls in the test suite.
+process.env.ANTHROPIC_API_KEY = "";
 
 const { httpServer } = await import("./server/index.js");
 
@@ -314,6 +318,7 @@ async function main() {
   await registryCase();
   await mirrorCase();
   await preEditHookCase();
+  await modelShapeCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
@@ -726,6 +731,41 @@ async function preEditHookCase() {
   }
 
   rmSync(cache, { recursive: true, force: true });
+}
+
+// Per-model request shape (server/model.js).
+//
+// Regression guard for a bug that cost an entire evaluation run and would have
+// been invisible in production: every request was written with
+// `thinking: {type:"adaptive"}`, but cost tiering points extraction and
+// classification at claude-haiku-4-5, which rejects it with a 400. Every call
+// failed, every layer fell back to the heuristic, and the dashboard still said
+// the AI layer was on. Only server/aiStatus.js made it visible.
+//
+// The model env vars are operator-configurable, so this must hold for whatever
+// somebody points them at.
+async function modelShapeCase() {
+  const { requestShape, supportsAdaptiveThinking } = await import("./server/model.js");
+  const format = { type: "json_schema", schema: { type: "object" } };
+
+  const adaptive = requestShape("claude-opus-5", { format, effort: "low" });
+  assert(adaptive.thinking?.type === "adaptive", "4.6+ models get adaptive thinking");
+  assert(adaptive.output_config.effort === "low", "4.6+ models get effort");
+  assert(adaptive.output_config.format === format, "structured output is kept alongside effort");
+
+  for (const old of ["claude-haiku-4-5", "claude-sonnet-4-5"]) {
+    const shape = requestShape(old, { format, effort: "low" });
+    assert(!("thinking" in shape), `${old} must not be sent adaptive thinking (400)`);
+    assert(!("effort" in (shape.output_config || {})), `${old} must not be sent effort (400)`);
+    assert(shape.output_config.format === format, `${old} still gets structured output`);
+  }
+
+  assert(supportsAdaptiveThinking("claude-sonnet-5"), "sonnet 5 supports adaptive thinking");
+  assert(!supportsAdaptiveThinking("claude-haiku-4-5"), "haiku 4.5 does not");
+  assert(
+    !supportsAdaptiveThinking("some-unknown-model"),
+    "an unknown model gets the conservative shape rather than a 400"
+  );
 }
 
 // A server restart must not erase who is handling what. "▸ alice is handling

@@ -29,6 +29,7 @@
 
 import { createHash } from "crypto";
 import { recordOk, recordError } from "./aiStatus.js";
+import { requestShape } from "./model.js";
 
 const extractModel = () =>
   process.env.AHEAD_EXTRACT_MODEL || process.env.AHEAD_MODEL || "claude-haiku-4-5";
@@ -230,6 +231,17 @@ It is NOT: local variables, private helpers, internal refactors, comments,
 formatting, tests, or logging. If a diff only touches those, return no changes.
 An empty list is the correct and common answer — most diffs change nothing public.
 
+Three exclusions people get wrong, so be explicit about them:
+- A name starting with an underscore is private by convention. Never report it,
+  not even as "added". If you find yourself writing that something is private,
+  that is the signal to omit it rather than to explain it.
+- A pure refactor is not a contract change. If a function was rewritten but
+  callers cannot observe any difference, report nothing for it — do not report
+  it as behaviour_changed with breaking false. behaviour_changed is for cases
+  where what a caller observes actually differs.
+- A file under a tests directory, or a function named test_*, defines no public
+  contract.
+
 For each change, set "breaking" true when code elsewhere using the old form would
 now be wrong. That covers all three of: it stops compiling, it throws at runtime,
 and — the one people miss — it still runs but now means something different. A
@@ -263,8 +275,12 @@ export async function extractSemantic(file, patch, { branch, username } = {}) {
       {
         model,
         max_tokens: 4000,
-        thinking: { type: "adaptive" },
-        output_config: { format: { type: "json_schema", schema: CHANGE_SCHEMA }, effort: "low" },
+        // Shape depends on the model: adaptive thinking and effort are 4.6+
+        // only, and a hard 400 on anything older. See server/model.js.
+        ...requestShape(model, {
+          format: { type: "json_schema", schema: CHANGE_SCHEMA },
+          effort: "low",
+        }),
         system: SYSTEM,
         messages: [
           {

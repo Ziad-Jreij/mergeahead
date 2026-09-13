@@ -16,6 +16,7 @@
 
 import { randomBytes } from "crypto";
 import { recordOk, recordError } from "./aiStatus.js";
+import { requestShape } from "./model.js";
 
 // The advisor is the LOW-FREQUENCY, HIGH-VALUE call: one per file-conflict,
 // deduped by taskKey, so a busy day is tens of calls — not thousands. Its
@@ -355,11 +356,10 @@ export async function proposeTask(pipelineState, conflict) {
       // The schema asks for a title, a description, and 4-8 sentences. 8000 was
       // headroom nothing used; thinking tokens bill as output.
       max_tokens: 4000,
-      thinking: { type: "adaptive" },
-      output_config: {
+      ...requestShape(model, {
         format: { type: "json_schema", schema: TASK_SCHEMA },
         effort: "medium",
-      },
+      }),
       system: SYSTEM,
       messages: [
         {
