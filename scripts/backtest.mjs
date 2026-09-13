@@ -1,7 +1,14 @@
 // Backtest contract extraction over a repo's real commit history.
 //
-//   node scripts/backtest.mjs [repoPath] [commits]
+//   node scripts/backtest.mjs [repoPath] [commits] [ref]
 //   node scripts/backtest.mjs . 10
+//   node scripts/backtest.mjs ~/work/app 30 feature/billing
+//   node scripts/backtest.mjs ~/work/app 30 --all
+//
+// `ref` matters more than it looks. A repo whose main branch is quiet but whose
+// FEATURE branches are busy is the normal shape for a team, and walking only the
+// current branch would report almost nothing while missing where the work
+// actually happens. `--all` walks every branch.
 //
 // ROADMAP.md Phase 0 and R4. The evaluation in scripts/extract-eval.mjs uses
 // cases written to have known answers, which measures capability but not
@@ -26,6 +33,7 @@ import { parseDiff } from "../connector/gitDiff.js";
 const run = promisify(execFile);
 const REPO = process.argv[2] || process.cwd();
 const LIMIT = Number(process.argv[3] || 10);
+const REF = process.argv[4] || "HEAD";
 
 // File filtering lives in server/contracts.js so the backtest measures exactly
 // what production would do.
@@ -35,7 +43,12 @@ const git = async (...args) => {
   return stdout;
 };
 
-const commits = (await git("log", "--format=%h\t%s", `-${LIMIT}`))
+const logArgs =
+  REF === "--all"
+    ? ["log", "--all", "--no-merges", "--format=%h\t%s", `-${LIMIT}`]
+    : ["log", "--no-merges", "--format=%h\t%s", `-${LIMIT}`, REF];
+
+const commits = (await git(...logArgs))
   .trim()
   .split("\n")
   .map((l) => {
@@ -43,7 +56,11 @@ const commits = (await git("log", "--format=%h\t%s", `-${LIMIT}`))
     return { sha, subject: rest.join("\t") };
   });
 
-console.log(`Backtesting ${commits.length} commits from ${REPO}\n`);
+// Merges are excluded: a merge commit's diff restates work already counted on
+// the branch it came from, which would double-count every contract change.
+console.log(
+  `Backtesting ${commits.length} commits from ${REPO} (${REF === "--all" ? "all branches" : REF})\n`
+);
 
 let commitsWithBreaking = 0;
 let totalBreaking = 0;
