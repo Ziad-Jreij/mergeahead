@@ -133,6 +133,37 @@ back to it.
 
 ---
 
+## 3c. Contract registry (`server/registry.js`)
+
+What the hook reads, and the asset worth owning (`ROADMAP.md` R1). Pure module:
+state in, ranked answers out.
+
+| # | Scenario | Expected | Status |
+|---|---|---|---|
+| G1 | Code depends on a changing symbol | Matched, ranked, with an actionable note | ✅ |
+| G2 | **Uncommitted work** | **Never warns** — it can still be reverted (R5) | ✅ |
+| G3 | Committed / pushed work | Warns | ✅ |
+| G4 | Unrelated code | Silent | ✅ |
+| G5 | **Generic symbol name (`data`, `user`, `get`)** | Never matches — too noisy to be safe (R3) | ✅ |
+| G6 | Bare `.user` without its owner in scope | Does not match | ✅ |
+| G7 | Own branch | Never warned about your own work | ✅ |
+| G8 | Change reverted | Wholesale replacement forgets it | ✅ |
+| G9 | Branch merged | Leaves the registry | ✅ |
+| G10 | Briefing with nothing to say | `null` — silence is the default | ✅ |
+| G11 | Briefing respects durability | Uncommitted never briefed | ✅ |
+| G12 | Ranking | breaking > durability > confidence > recency | 🟡 implicit |
+| G13 | Registry survives a server restart | ⬜ **gap** — in memory; connectors repopulate on reconnect |
+| G14 | Two branches changing the same symbol | ⬜ untested |
+| G15 | Matching cost at 500+ symbols | ⬜ **gap** — regex per entry per edit; needs a budget check against R3's 50ms |
+
+> G5 and G6 are the R3 guards and the reason matching is textual rather than
+> parsed: the hook receives a fragment, not a compilable file, and has a 50ms
+> budget. Over-matching costs a spurious warning; under-matching costs a missed
+> break. The generic-name filter and the qualified-name rule are what keep that
+> trade honest.
+
+---
+
 ## 4. Dashboard (`dashboard/index.html`)
 
 Layout: **people → files graph**. People on the left, files currently in flight on

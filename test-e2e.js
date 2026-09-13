@@ -311,6 +311,7 @@ async function main() {
   await claimedTaskSurvivesOfflineCase();
   await restartPreservesClaimsCase();
   await contractExtractionCase();
+  await registryCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
@@ -420,6 +421,122 @@ def authenticate(credentials):
   assert(base.sha, "a repo with no remote still resolves a merge-base against local trunk");
 
   rmSync(repo, { recursive: true, force: true });
+}
+
+// The contract registry (ROADMAP.md Phase 1.2) — the piece the hook reads, and
+// the asset worth owning. Two properties decide whether this survives real use,
+// and both are tested here rather than assumed:
+//
+//   R5 durability   never warn on work that can still be reverted. Acting on
+//                   the weakest signal is what sank the previous product.
+//   R3 false alarms a spurious warning before every edit gets the tool
+//                   uninstalled inside a week.
+async function registryCase() {
+  const { createRegistry, upsert, match, briefing, summary, remove } =
+    await import("./server/registry.js");
+
+  const aliceContracts = [
+    {
+      symbol: "Session.user", kind: "removed", file: "auth/session.py",
+      before: "user: User", after: null, replacement: "Session.user_id",
+      breaking: true, confidence: "high",
+      note: "Session.user replaced by user_id: str.",
+    },
+    {
+      symbol: "login", kind: "removed", file: "auth/session.py",
+      before: "login(username, password)", after: null, replacement: "authenticate",
+      breaking: true, confidence: "high",
+      note: "login() deprecated in favour of authenticate(credentials).",
+    },
+  ];
+
+  const build = (durability = "pushed", contracts = aliceContracts) => {
+    const reg = createRegistry();
+    upsert(reg, {
+      devId: "alice", username: "alice", branch: "alice/sso", durability,
+      intent: "Migrating auth to SSO; password path deprecated.",
+      contracts,
+    });
+    return reg;
+  };
+
+  // The worked example: bob's agent about to write against the old contract.
+  const naive = `from auth.session import login\n\ndef recent(session):\n    return session.user.email\n`;
+
+  const hit = match(build(), naive, { excludeDev: "bob" });
+  assert(hit.length === 2, "registry matches both stale symbols bob depends on");
+  assert(hit[0].branch === "alice/sso", "a match carries the branch it came from");
+  assert(hit[0].note, "a match carries an actionable note for the agent");
+
+  // --- R5: durability ---
+  assert(
+    match(build("uncommitted"), naive, { excludeDev: "bob" }).length === 0,
+    "uncommitted work never raises a warning - it can still be reverted"
+  );
+  assert(
+    match(build("committed"), naive, { excludeDev: "bob" }).length === 2,
+    "committed work does raise a warning"
+  );
+
+  // --- R3: false alarms ---
+  assert(
+    match(build(), "def unrelated():\n    return 42\n", { excludeDev: "bob" }).length === 0,
+    "unrelated code produces no warning"
+  );
+
+  const generic = createRegistry();
+  upsert(generic, {
+    devId: "carol", branch: "carol/x", durability: "pushed",
+    contracts: [{ symbol: "data", kind: "removed", file: "x.py", breaking: true, confidence: "high", note: "n" }],
+  });
+  assert(
+    match(generic, "const data = fetch()", { excludeDev: "bob" }).length === 0,
+    "a symbol named `data` never matches - too generic to be safe"
+  );
+
+  const qualified = createRegistry();
+  upsert(qualified, {
+    devId: "carol", branch: "carol/x", durability: "pushed",
+    contracts: [{ symbol: "Session.user", kind: "removed", file: "x.py", breaking: true, confidence: "high", note: "n" }],
+  });
+  assert(
+    match(qualified, "return obj.user.email", { excludeDev: "bob" }).length === 0,
+    "a bare .user without its owner does not match"
+  );
+
+  // --- own work is not news ---
+  assert(
+    match(build(), naive, { excludeDev: "alice" }).length === 0,
+    "a developer is never warned about their own branch"
+  );
+
+  // --- a revert must be forgotten ---
+  const reverted = build();
+  upsert(reverted, { devId: "alice", username: "alice", branch: "alice/sso", durability: "pushed", contracts: [] });
+  assert(
+    match(reverted, naive, { excludeDev: "bob" }).length === 0,
+    "emptying a branch clears its symbols - a reverted change stops warning"
+  );
+
+  // --- merged branch drops out ---
+  const merged = build();
+  remove(merged, "alice", "alice/sso");
+  assert(match(merged, naive, { excludeDev: "bob" }).length === 0, "a merged branch leaves the registry");
+
+  // --- briefing ---
+  const brief = briefing(build(), { excludeDev: "bob" });
+  assert(brief && brief.includes("alice/sso"), "briefing names the branch");
+  assert(brief.includes("Intent:"), "briefing carries branch intent when known");
+  assert(
+    briefing(createRegistry(), { excludeDev: "bob" }) === null,
+    "briefing is null when there is nothing to say - silence is the default"
+  );
+  assert(
+    briefing(build("uncommitted"), { excludeDev: "bob" }) === null,
+    "briefing also respects durability"
+  );
+
+  assert(summary(build(), { excludeDev: "bob" }).length === 2, "summary lists one row per symbol");
 }
 
 // A server restart must not erase who is handling what. "▸ alice is handling
