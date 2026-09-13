@@ -1,0 +1,319 @@
+// Contract extraction — what did this diff change about the PUBLIC surface?
+//
+// This is the core of the agent coordination layer (ROADMAP.md §1). Everything
+// else is plumbing around the answer to one question:
+//
+//   "If I merge this branch, what could break in code I haven't seen?"
+//
+// Two layers, same shape as server/conflicts.js:
+//
+//   1. extractHeuristic() — pure, synchronous, no API key. Scans changed lines
+//      for definition-shaped text. Crude, language-agnostic, always available.
+//      This is what Tier 0 ships with.
+//
+//   2. extractSemantic() — asks the model to read the diff and name the contract
+//      changes properly, including before/after shape and whether existing
+//      callers break. Falls back to layer 1 on any failure.
+//
+// Layer 2 is language-agnostic on purpose. A compiler-based extractor is more
+// precise but must be written per language; the model works on whatever the
+// customer actually writes, from day one. The TypeScript compiler layer
+// (ROADMAP.md Phase 1.5) becomes ground truth later and corrects this one.
+//
+// AFFORDABLE BECAUSE IT IS RARE. This runs when a developer pushes, not on every
+// keystroke — roughly ten times per developer per day. That is what makes a
+// model call reasonable here when it was not for conflict classification.
+//
+// READ-ONLY, like the advisor: no git, no fs, no child_process. Diff text in,
+// structured data out.
+
+import { createHash } from "crypto";
+import { recordOk, recordError } from "./aiStatus.js";
+
+const extractModel = () =>
+  process.env.AHEAD_EXTRACT_MODEL || process.env.AHEAD_MODEL || "claude-haiku-4-5";
+
+const REQUEST_TIMEOUT_MS = Number(process.env.AHEAD_REQUEST_TIMEOUT_MS || 45000);
+
+let clientPromise = null;
+async function getClient() {
+  if (!process.env.ANTHROPIC_API_KEY) return null;
+  if (!clientPromise) {
+    clientPromise = import("@anthropic-ai/sdk")
+      .then((m) => new m.default())
+      .catch(() => null);
+  }
+  return clientPromise;
+}
+
+// ---------------------------------------------------------------------------
+// Layer 1 — heuristic
+// ---------------------------------------------------------------------------
+
+// Definition-shaped lines across the languages a team is plausibly using. This
+// is deliberately shallow: it finds NAMES that were defined and changed, not
+// shapes. It exists so Tier 0 and offline mode report something real.
+const DEF_PATTERNS = [
+  // python
+  /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,
+  /^\s*class\s+([A-Za-z_]\w*)/,
+  // js / ts
+  /^\s*export\s+(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/,
+  /^\s*export\s+(?:const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/,
+  /^\s*(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/,
+  /^\s*(?:export\s+)?(?:interface|type)\s+([A-Za-z_$][\w$]*)/,
+  // go
+  /^\s*func\s+(?:\([^)]*\)\s*)?([A-Z]\w*)\s*\(/,
+  /^\s*type\s+([A-Z]\w*)\s+(?:struct|interface)/,
+  // java / c# / kotlin
+  /^\s*(?:public|protected)\s+[\w<>\[\],\s]+\s+([A-Za-z_]\w*)\s*\(/,
+  // ruby
+  /^\s*def\s+(?:self\.)?([a-z_]\w*[?!]?)/,
+  // rust
+  /^\s*pub\s+(?:async\s+)?fn\s+([a-z_]\w*)/,
+  /^\s*pub\s+(?:struct|enum|trait)\s+([A-Za-z_]\w*)/,
+];
+
+function definedName(line) {
+  // Strip the leading +/- so the same patterns work on both sides.
+  const body = line.slice(1);
+  for (const re of DEF_PATTERNS) {
+    const m = body.match(re);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+// Returns [{ symbol, kind, file, before, after, breaking, confidence, note }]
+export function extractHeuristic(file, patch) {
+  if (!patch) return [];
+
+  const removed = new Map(); // name -> the '-' line it came from
+  const added = new Map(); //   name -> the '+' line it came from
+
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    if (line[0] !== "+" && line[0] !== "-") continue;
+    const name = definedName(line);
+    if (!name) continue;
+    (line[0] === "-" ? removed : added).set(name, line.slice(1).trim());
+  }
+
+  const out = [];
+  for (const [name, before] of removed) {
+    if (added.has(name)) {
+      out.push({
+        symbol: name,
+        kind: "signature_changed",
+        file,
+        before,
+        after: added.get(name),
+        replacement: null,
+        // Cannot tell from text alone whether callers actually break.
+        breaking: null,
+        confidence: "low",
+        note: `Definition of ${name} changed.`,
+      });
+      added.delete(name);
+    } else {
+      out.push({
+        symbol: name,
+        kind: "removed",
+        file,
+        before,
+        after: null,
+        replacement: null,
+        breaking: true,
+        confidence: "low",
+        note: `${name} is no longer defined here.`,
+      });
+    }
+  }
+  for (const [name, after] of added) {
+    out.push({
+      symbol: name,
+      kind: "added",
+      file,
+      before: null,
+      after,
+      replacement: null,
+      breaking: false,
+      confidence: "low",
+      note: `${name} was added.`,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Layer 2 — model extraction
+// ---------------------------------------------------------------------------
+
+const cache = new Map();
+const MAX_CACHE = 500;
+
+function cacheKey(file, patch) {
+  return createHash("sha256").update(file).update(" ").update(patch).digest("hex");
+}
+
+function remember(key, value) {
+  if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value);
+  cache.set(key, value);
+  return value;
+}
+
+const CHANGE_SCHEMA = {
+  type: "object",
+  properties: {
+    changes: {
+      type: "array",
+      description:
+        "Public-contract changes visible in this diff. Empty when the diff only touches internals.",
+      items: {
+        type: "object",
+        properties: {
+          symbol: {
+            type: "string",
+            description:
+              'The name another file would reference, written as it appears in code. Qualify members with their owner, e.g. "Session.user", "login", "POST /api/orders", "users.email".',
+          },
+          kind: {
+            type: "string",
+            enum: [
+              "added",
+              "removed",
+              "renamed",
+              "signature_changed",
+              "type_changed",
+              "behaviour_changed",
+            ],
+          },
+          before: { type: "string", description: "Shape before the change; empty string if newly added." },
+          after: { type: "string", description: "Shape after the change; empty string if removed." },
+          replacement: {
+            type: "string",
+            description:
+              "If this symbol was replaced by another, the replacement's name. Empty string otherwise.",
+          },
+          breaking: {
+            type: "boolean",
+            description:
+              "True if code elsewhere that uses this symbol the old way would now be wrong — whether it fails to compile, throws at runtime, or silently does the wrong thing.",
+          },
+          confidence: { type: "string", enum: ["high", "medium", "low"] },
+          note: {
+            type: "string",
+            description: "One short sentence another developer's agent can act on.",
+          },
+        },
+        required: ["symbol", "kind", "breaking", "confidence", "note"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["changes"],
+  additionalProperties: false,
+};
+
+const SYSTEM = `You read a diff and report what it changes about the file's PUBLIC CONTRACT.
+
+The public contract is anything code elsewhere could depend on:
+- exported / public functions, methods, classes
+- public fields and properties, and their types
+- function signatures, parameters, defaults, return shapes
+- HTTP routes, request and response shapes
+- database columns, schema fields, migrations
+- message/event payload shapes
+- exported constants and enum values
+
+It is NOT: local variables, private helpers, internal refactors, comments,
+formatting, tests, or logging. If a diff only touches those, return no changes.
+An empty list is the correct and common answer — most diffs change nothing public.
+
+For each change, set "breaking" true when code elsewhere using the old form would
+now be wrong. That covers all three of: it stops compiling, it throws at runtime,
+and — the one people miss — it still runs but now means something different. A
+field that keeps its type while changing meaning (a user id that becomes an
+account id) is breaking, and it is the most dangerous kind, because nothing
+catches it.
+
+Be conservative. Report only what the diff actually shows. A diff carries limited
+surrounding context, so where you cannot see enough to be sure, still report the
+change but set confidence "low" and say what you are unsure about in the note.
+Never invent a symbol you cannot see.
+
+The note is read by another developer's coding agent, which has none of this
+context. Make it self-contained and specific: name the symbol and say what to do.`;
+
+// Extract contract changes from one file's diff.
+// Returns the same array shape as extractHeuristic(). Never throws.
+export async function extractSemantic(file, patch, { branch, username } = {}) {
+  if (!patch) return [];
+
+  const key = cacheKey(file, patch);
+  if (cache.has(key)) return cache.get(key);
+
+  const client = await getClient();
+  if (!client) return extractHeuristic(file, patch);
+
+  const model = extractModel();
+
+  try {
+    const response = await client.messages.create(
+      {
+        model,
+        max_tokens: 4000,
+        thinking: { type: "adaptive" },
+        output_config: { format: { type: "json_schema", schema: CHANGE_SCHEMA }, effort: "low" },
+        system: SYSTEM,
+        messages: [
+          {
+            role: "user",
+            content: `File: ${file}${branch ? `\nBranch: ${branch}` : ""}${
+              username ? `\nAuthor: ${username}` : ""
+            }
+
+${patch}`,
+          },
+        ],
+      },
+      { timeout: REQUEST_TIMEOUT_MS }
+    );
+
+    recordOk("extract", model, response.usage);
+
+    const text = response.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    const parsed = JSON.parse(text);
+    if (!Array.isArray(parsed.changes)) return extractHeuristic(file, patch);
+
+    const changes = parsed.changes.map((c) => ({
+      symbol: c.symbol,
+      kind: c.kind,
+      file,
+      before: c.before || null,
+      after: c.after || null,
+      replacement: c.replacement || null,
+      breaking: Boolean(c.breaking),
+      confidence: c.confidence || "medium",
+      note: c.note,
+    }));
+
+    return remember(key, changes);
+  } catch (err) {
+    // Degrade to the heuristic rather than reporting nothing — but say so.
+    const e = recordError("extract", model, err);
+    console.error(`[ahead] contract extraction failed (${e.status || e.name}): ${e.message}`);
+    return extractHeuristic(file, patch);
+  }
+}
+
+// Extract across every changed file in one push.
+export async function extractAll(changes, meta = {}) {
+  const results = await Promise.all(
+    (changes || []).map((c) => extractSemantic(c.file, c.patch, meta))
+  );
+  return results.flat();
+}

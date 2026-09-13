@@ -104,6 +104,22 @@ Dev A machine                          Dev B machine
 { file: "src/auth.py", hunks: [{ start: 10, end: 20 }], summary: "1 hunk(s) changed",
   patch: "@@ -10,0 +10,2 @@\n+…" }
 
+// A contract change, produced by server/contracts.js from a BRANCH diff
+// (merge-base..HEAD with context), not from the working tree. This is the
+// central data shape of the agent coordination layer - see ROADMAP.md.
+{
+  symbol: "Session.user",        // the name another file would reference
+  kind: "removed",               // added | removed | renamed | signature_changed
+                                 // | type_changed | behaviour_changed
+  file: "auth/session.py",
+  before: "user: User",          // null when newly added
+  after: null,                   // null when removed
+  replacement: "Session.user_id",// set when something took its place
+  breaking: true,                // would existing callers now be wrong?
+  confidence: "high",            // high | medium | low - heuristic is always low
+  note: "Session.user replaced by user_id: str; look up the user by id."
+}
+
 // A conflict, produced by server/conflicts.js:
 { file: "src/auth.py", level: "hard" | "soft", between: [devIdA, devIdB], reason: "…" }
 

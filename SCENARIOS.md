@@ -103,6 +103,36 @@ Holds live state per repo, detects conflicts, owns task lifecycle.
 
 ---
 
+## 3b. Contract extraction (`server/contracts.js`, `connector/gitDiff.js`)
+
+The core of the agent coordination layer (`ROADMAP.md`). Two layers, same shape
+as conflicts: a pure heuristic that always works, and a model layer that falls
+back to it.
+
+| # | Scenario | Expected | Status |
+|---|---|---|---|
+| X1 | Branch changes a public function | Reported with `kind` and `breaking` | ✅ |
+| X2 | Branch diff measured from merge-base, not working tree | Durable signal only (`ROADMAP.md` R5) | ✅ |
+| X3 | Diff carries context lines | Class field distinguishable from a local variable | ✅ |
+| X4 | Unchanged local variable nearby | Not reported as a change | ✅ |
+| X5 | Heuristic confidence | Always `low` - it reads text, not types | ✅ |
+| X6 | **Field-level change (`Session.user` -> `user_id`)** | ⬜ **known gap in the heuristic** - definitions only. This is what the model layer is for | ✅ gap asserted |
+| X7 | No API key | Semantic layer degrades to heuristic, never throws | ✅ |
+| X8 | Repo with no remote | Still resolves a merge-base against local trunk | ✅ |
+| X9 | Model promotes a field change the heuristic missed | Needs a key; mock-verified only | 🟡 |
+| X10 | Model returns malformed JSON | Falls back to heuristic, logged not swallowed | 🟡 |
+| X11 | Purely internal refactor | Returns no contract changes | ⬜ untested |
+| X12 | Diff exceeds the 20000-char cap | Truncated; extraction degrades honestly | ⬜ untested |
+| X13 | Binary / generated file | Should not be extracted at all | ⬜ **gap** |
+
+> X6 is deliberate. The heuristic finds definition-shaped lines, so field changes
+> are invisible to it - and a field change was the flagship case in the roadmap's
+> worked example. Widening the pattern was tried and produced a ~50% false
+> positive rate on locals and annotations, which `ROADMAP.md` R3 rules out.
+> Precision in the fallback, recall from the model.
+
+---
+
 ## 4. Dashboard (`dashboard/index.html`)
 
 Layout: **people → files graph**. People on the left, files currently in flight on

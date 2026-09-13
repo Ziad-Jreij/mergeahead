@@ -23,7 +23,11 @@ const HUNK_RE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 // needs enough to see which symbols moved, and this keeps snapshots small.
 const MAX_PATCH_CHARS = 6000;
 
-export function parseDiff(diffText) {
+// Contract diffs carry context lines, so the same cap truncates much sooner.
+// Truncating mid-class is exactly how an extractor loses a field change.
+const MAX_CONTRACT_PATCH_CHARS = 20000;
+
+export function parseDiff(diffText, { maxPatchChars = MAX_PATCH_CHARS } = {}) {
   const changes = [];
   let current = null;
 
@@ -54,7 +58,7 @@ export function parseDiff(diffText) {
     c.summary = `${c.hunks.length} hunk(s) changed`;
     // `patch` is additive: the heuristic and the dashboard ignore it, the
     // semantic classifier in server/conflicts.js reads it when present.
-    c.patch = c.patchLines.join("\n").slice(0, MAX_PATCH_CHARS);
+    c.patch = c.patchLines.join("\n").slice(0, maxPatchChars);
     delete c.patchLines;
   }
   return changes;
@@ -119,6 +123,16 @@ async function getDefaultRef(repoPath) {
       return cand;
     } catch {}
   }
+  // No remote at all — a local-only repo, or one cloned without origin/HEAD.
+  // Falling through to null used to mean no merge-base, which meant no horizon
+  // AND no contract extraction whatsoever. A local trunk is a perfectly good
+  // reference point; use it rather than reporting nothing.
+  for (const cand of ["main", "master"]) {
+    try {
+      await git(repoPath, ["rev-parse", "--verify", "--quiet", cand]);
+      return cand;
+    } catch {}
+  }
   return null;
 }
 
@@ -147,6 +161,39 @@ export async function getBaseInfo(repoPath) {
   } catch {
     // No common ancestor at all — unrelated histories.
     return { ref, sha: null, ahead: 0 };
+  }
+}
+
+// The diff that matters for CONTRACT extraction: what this branch changes
+// relative to the commit it forked from — not what is uncommitted right now.
+//
+// Two deliberate differences from getPendingChanges():
+//
+//   1. merge-base..HEAD, not HEAD..working-tree. This is the DURABLE signal
+//      (ROADMAP.md R5): committed work that will land, rather than an edit that
+//      may be reverted in a minute. Acting on the weak signal is the mistake
+//      that sank the previous product.
+//
+//   2. -U<context> instead of --unified=0. Contract extraction has to tell a
+//      class field from a local variable, and an exported function from an
+//      inner one. With zero context lines that is not decidable — for the model
+//      or for a parser. Line-overlap detection wanted minimal context; this
+//      wants the opposite.
+//
+// Returns [] when there is no merge-base (unrelated histories, no remote), so a
+// caller can always treat the result as "no contract changes known".
+export async function getBranchDiff(repoPath, { context = 5 } = {}) {
+  const base = await getBaseInfo(repoPath);
+  if (!base.sha) return [];
+  try {
+    const diff = await git(repoPath, [
+      "diff",
+      `-U${context}`,
+      `${base.sha}..HEAD`,
+    ]);
+    return parseDiff(diff, { maxPatchChars: MAX_CONTRACT_PATCH_CHARS });
+  } catch {
+    return [];
   }
 }
 

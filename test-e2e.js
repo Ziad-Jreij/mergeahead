@@ -310,12 +310,116 @@ async function main() {
   await mcpCase();
   await claimedTaskSurvivesOfflineCase();
   await restartPreservesClaimsCase();
+  await contractExtractionCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
   if (fs.existsSync(suiteStateFile)) fs.unlinkSync(suiteStateFile);
 
   console.log("\n✓ all cases passed");
+}
+
+// Contract extraction (ROADMAP.md Phase 1.1) — the core of the coordination
+// layer. Runs against a REAL git repo, because the input format is half the
+// problem: the branch diff must be measured from the merge-base (durable work,
+// not a working-tree edit that may be reverted) and must carry context lines
+// (a class field is indistinguishable from a local variable without them).
+//
+// Offline throughout: asserts the heuristic layer, which is what Tier 0 ships
+// and what every other layer falls back to.
+async function contractExtractionCase() {
+  const { execFileSync } = await import("child_process");
+  const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import("fs");
+  const { tmpdir } = await import("os");
+  const { join } = await import("path");
+
+  const repo = mkdtempSync(join(tmpdir(), "ahead-contract-"));
+  const git = (...args) => execFileSync("git", args, { cwd: repo });
+
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@test");
+  git("config", "user.name", "t");
+  mkdirSync(join(repo, "src"));
+
+  writeFileSync(join(repo, "src/session.py"), `"""Session handling."""
+
+
+class Session:
+    user: User
+    token: str
+
+
+def login(username, password):
+    """Log a user in."""
+    count: int = 0
+    return Session()
+`);
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+
+  // A branch that changes the public contract.
+  git("checkout", "-q", "-b", "alice/sso");
+  writeFileSync(join(repo, "src/session.py"), `"""Session handling."""
+
+
+class Session:
+    user_id: str
+    token: str
+
+
+def authenticate(credentials):
+    """Authenticate via SSO."""
+    count: int = 0
+    return Session()
+`);
+  git("commit", "-q", "-am", "migrate to sso");
+
+  const { getBranchDiff } = await import("./connector/gitDiff.js");
+  const { extractHeuristic, extractSemantic } = await import("./server/contracts.js");
+
+  const changes = await getBranchDiff(repo);
+  assert(changes.length === 1, "branch diff finds the changed file");
+  assert(
+    changes[0].patch.includes("class Session:"),
+    "branch diff carries context lines, so a class field is distinguishable from a local"
+  );
+  assert(
+    !changes[0].patch.includes("count: int = 0\n+"),
+    "an unchanged local variable does not appear as a change"
+  );
+
+  const found = extractHeuristic(changes[0].file, changes[0].patch);
+  const bySymbol = Object.fromEntries(found.map((c) => [c.symbol, c]));
+  assert(bySymbol.login?.kind === "removed", "heuristic sees login() removed");
+  assert(bySymbol.login?.breaking === true, "a removed public symbol is breaking");
+  assert(bySymbol.authenticate?.kind === "added", "heuristic sees authenticate() added");
+  assert(
+    found.every((c) => c.confidence === "low"),
+    "heuristic output is marked low confidence - it reads text, not types"
+  );
+
+  // Documents a KNOWN GAP rather than pretending otherwise: the heuristic finds
+  // definitions, not fields, so Session.user -> user_id is invisible to it.
+  // This is precisely what the model layer exists to catch.
+  assert(
+    !found.some((c) => c.symbol === "user" || c.symbol === "user_id"),
+    "known gap: the heuristic does not see field-level contract changes"
+  );
+
+  // With no API key the semantic layer must degrade to the heuristic, never throw.
+  const semantic = await extractSemantic(changes[0].file, changes[0].patch, { branch: "alice/sso" });
+  assert(
+    JSON.stringify(semantic) === JSON.stringify(found),
+    "semantic extraction falls back to the heuristic with no API key"
+  );
+
+  // A local-only repo (no origin) must still produce a merge-base, or contract
+  // extraction silently covers nothing.
+  const { getBaseInfo } = await import("./connector/gitDiff.js");
+  const base = await getBaseInfo(repo);
+  assert(base.sha, "a repo with no remote still resolves a merge-base against local trunk");
+
+  rmSync(repo, { recursive: true, force: true });
 }
 
 // A server restart must not erase who is handling what. "▸ alice is handling
