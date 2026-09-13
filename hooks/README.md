@@ -11,6 +11,18 @@ Add to `.claude/settings.json` in the repo you work in:
 ```json
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/path/to/ahead/hooks/session-start.sh",
+            "args": ["${CLAUDE_PROJECT_DIR}"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write|NotebookEdit",
@@ -28,6 +40,18 @@ Add to `.claude/settings.json` in the repo you work in:
   }
 }
 ```
+
+Two hooks, two jobs:
+
+| Hook | Fires | Job |
+|---|---|---|
+| `SessionStart` | once per session | the **everyday** value — your agent starts knowing what the team is reshaping |
+| `PreToolUse` | before every edit | the **catch** — warns when this specific edit depends on something in flight |
+
+The briefing matters more than it looks. Catches are occasional, and a tool that
+only pays off occasionally gets uninstalled before it ever does
+(`ROADMAP.md` R4). The briefing makes Ahead useful on days when nothing
+collides, so it is still installed on the day something does.
 
 Requires the connector daemon running for that repo — it is what writes the
 local mirror the hook reads.

@@ -321,6 +321,7 @@ async function main() {
   await modelShapeCase();
   await extractionHygieneCase();
   await mergedBranchCase();
+  await sessionStartCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
@@ -861,6 +862,80 @@ async function mergedBranchCase() {
   );
 
   rmSync(repo, { recursive: true, force: true });
+}
+
+// The SessionStart briefing (ROADMAP.md Phase 1.5).
+//
+// This is the everyday half of the product. The pre-edit hook is the catch, but
+// catches are occasional, and a tool that only pays off occasionally gets
+// uninstalled before it ever does (R4). A session that opens already knowing
+// what the team is reshaping writes better code even when nothing collides.
+//
+// Which makes silence the thing to guard: a briefing that fires when it has
+// nothing to say is a daily annoyance rather than a daily benefit.
+async function sessionStartCase() {
+  const { execFileSync } = await import("child_process");
+  const { mkdtempSync, rmSync } = await import("fs");
+  const { tmpdir } = await import("os");
+  const { join } = await import("path");
+  const { write } = await import("./connector/mirror.js");
+
+  const cache = mkdtempSync(join(tmpdir(), "ahead-ss-"));
+  const env = { ...process.env, AHEAD_CACHE_DIR: cache };
+  const prev = process.env.AHEAD_CACHE_DIR;
+  process.env.AHEAD_CACHE_DIR = cache;
+
+  const mirror = (repo, registry) => write(repo, { repoId: "t", registry }, { me: "bob" });
+
+  const brief = (repo) => {
+    const out = execFileSync("bash", ["hooks/session-start.sh", repo], {
+      input: JSON.stringify({ hook_event_name: "SessionStart", cwd: repo }),
+      env, encoding: "utf8",
+    });
+    return out.trim() ? JSON.parse(out) : null;
+  };
+
+  const breaking = (over) => ({
+    symbol: "Session.user", kind: "renamed", file: "auth/session.py", breaking: true,
+    confidence: "high", username: "alice", branch: "alice/sso", durability: "pushed",
+    intent: "Migrating auth to SSO.", note: "user -> user_id", ...over,
+  });
+
+  mirror("/tmp/ahead-ss-a", [breaking()]);
+  const got = brief("/tmp/ahead-ss-a");
+  assert(got, "a session opens with a briefing when work is in flight");
+  assert(got.additionalContext.includes("alice/sso"), "the briefing names the branch");
+  assert(got.additionalContext.includes("Migrating auth to SSO"), "the briefing carries intent");
+  assert(
+    !JSON.stringify(got).includes("permissionDecision"),
+    "SessionStart never returns a permission decision"
+  );
+
+  // --- silence, which matters more than the briefing itself ---
+  assert(brief("/tmp/ahead-ss-nonexistent") === null, "no connector means no briefing");
+
+  mirror("/tmp/ahead-ss-b", [breaking({ breaking: false, kind: "added" })]);
+  assert(brief("/tmp/ahead-ss-b") === null, "non-breaking work does not warrant a briefing");
+
+  mirror("/tmp/ahead-ss-c", [breaking({ username: "bob", branch: "bob/x" })]);
+  assert(brief("/tmp/ahead-ss-c") === null, "your own branch is not news");
+
+  mirror("/tmp/ahead-ss-d", [breaking({ durability: "uncommitted" })]);
+  assert(
+    brief("/tmp/ahead-ss-d") === null,
+    "uncommitted work is never briefed - it can still be reverted (R5)"
+  );
+
+  // Malformed stdin must fall back to the project dir passed as an argument,
+  // which is the reliable source (${CLAUDE_PROJECT_DIR}), not give up.
+  const resilient = execFileSync("bash", ["hooks/session-start.sh", "/tmp/ahead-ss-a"], {
+    input: "not json at all", env, encoding: "utf8",
+  });
+  assert(resilient.trim().length > 0, "malformed stdin falls back to the project dir argument");
+
+  if (prev === undefined) delete process.env.AHEAD_CACHE_DIR;
+  else process.env.AHEAD_CACHE_DIR = prev;
+  rmSync(cache, { recursive: true, force: true });
 }
 
 // A server restart must not erase who is handling what. "▸ alice is handling

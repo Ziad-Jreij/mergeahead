@@ -246,11 +246,11 @@ examples from the customer's own codebase for the demo.**
 
 | # | Work |
 |---|---|
-| 1.1 | **Symbol extraction** — diff → changed exported surface, with a confidence score |
-| 1.2 | **Registry** — symbol → who, which branch, what new shape, **weighted by durability** (pushed > committed > uncommitted; uncommitted never raises an alert) |
-| 1.3 | **Local state mirror** — daemon writes the team picture to two local files: `symbols.txt` (the cheap gate) and `state.json` (the full answer). Outside the repo, so the connector stays read-only |
-| 1.4 | **`PreToolUse` hook** — the acute check, reading 1.3. Zero network |
-| 1.5 | **`SessionStart` hook** — the briefing that provides value on ordinary days |
+| 1.1 | ✅ **Symbol extraction** — diff → changed exported surface, with a confidence score |
+| 1.2 | ✅ **Registry** — symbol → who, which branch, what new shape, **weighted by durability** (pushed > committed > uncommitted; uncommitted never raises an alert) |
+| 1.3 | ✅ **Local state mirror** — daemon writes the team picture to two local files: `symbols.txt` (the cheap gate) and `state.json` (the full answer). Outside the repo, so the connector stays read-only |
+| 1.4 | ✅ **`PreToolUse` hook** — the acute check, reading 1.3. Zero network |
+| 1.5 | ✅ **`SessionStart` hook** — the briefing that provides value on ordinary days |
 | 1.6 | **Prevented-break log** (R2) |
 | 1.7 | Repoint advisor: "do these overlap?" → "does this break a dependant?" |
 

@@ -186,6 +186,12 @@ How the registry reaches an agent. Advisory only; never blocks.
 | H12 | Symbol reached via an alias (`s = get_session()`) | ⬜ **known limit** — owner name never appears |
 | H13 | Slow path crashes | Silent; stderr discarded | 🟡 coded |
 | H14 | Hook under Cursor / other agents | ⬜ Phase 2 — CLI is the universal path |
+| H15 | **SessionStart briefs work in flight** | Grouped by branch, with intent | ✅ |
+| H16 | SessionStart with nothing in flight | Silent | ✅ |
+| H17 | SessionStart, non-breaking work only | Silent — not worth a daily interruption | ✅ |
+| H18 | SessionStart, own branch only | Silent | ✅ |
+| H19 | SessionStart, uncommitted only | Silent (R5) | ✅ |
+| H20 | SessionStart, malformed stdin | Falls back to `${CLAUDE_PROJECT_DIR}` arg | ✅ |
 
 > **H8 is the one to watch.** The gate greps fixed strings; the matcher applies
 > qualified-name rules. If the gate is ever stricter, warnings vanish with no
