@@ -32,6 +32,7 @@ import { writeFileSync, mkdirSync, renameSync, existsSync, readFileSync } from "
 import { createHash } from "crypto";
 import { homedir } from "os";
 import { join, resolve } from "path";
+import { gateTerms } from "../server/registry.js";
 
 // Same computation must be reproducible by the hook, which knows only its cwd.
 export function mirrorDir(repoPath) {
@@ -74,9 +75,15 @@ export function write(repoPath, snapshot, { me } = {}) {
 
   const projected = project(snapshot, { me });
 
-  // The gate file. One symbol per line, deduped. Fixed-string grep, so nothing
-  // here is interpreted as a pattern.
-  const symbols = [...new Set(projected.contracts.map((c) => c.symbol).filter(Boolean))];
+  // The gate file. Fixed-string grep, so nothing here is interpreted as a
+  // pattern — and the hook greps case-insensitively, which gateTerms() assumes.
+  //
+  // Terms come from registry.gateTerms() rather than being built here, because
+  // when this module built them itself the gate drifted stricter than the
+  // matcher and silently swallowed real hits.
+  const symbols = [
+    ...new Set(projected.contracts.flatMap((c) => gateTerms(c.symbol))),
+  ].filter(Boolean);
   writeAtomic(join(dir, "symbols.txt"), symbols.length ? symbols.join("\n") + "\n" : "");
 
   writeAtomic(join(dir, "state.json"), JSON.stringify(projected));

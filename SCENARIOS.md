@@ -164,6 +164,36 @@ state in, ranked answers out.
 
 ---
 
+## 3d. PreToolUse hook (`hooks/`)
+
+How the registry reaches an agent. Advisory only; never blocks.
+
+| # | Scenario | Expected | Status |
+|---|---|---|---|
+| H1 | Edit depends on a contract in flight | Warns, naming symbol + replacement + intent | ✅ |
+| H2 | **Never blocks** | No `permissionDecision`, no exit 2, on any path | ✅ |
+| H3 | Unrelated edit | Silent | ✅ |
+| H4 | Own branch | Silent | ✅ |
+| H5 | No connector / no mirror | Silent, exit 0 | ✅ |
+| H6 | Malformed stdin | Silent, exit 0, edit unaffected | ✅ |
+| H7 | Corrupt mirror | Silent | ✅ |
+| H8 | **Gate ⊇ matcher** | Asserted as a property over sample pairs | ✅ |
+| H9 | Latency, no match | ~18 ms end to end (budget 50) | 🟡 measured by hand |
+| H10 | Latency, match | ~92 ms, only when there is something to say | 🟡 measured by hand |
+| H11 | Node missing from PATH | Silent | 🟡 coded, untested |
+| H12 | Symbol reached via an alias (`s = get_session()`) | ⬜ **known limit** — owner name never appears |
+| H13 | Slow path crashes | Silent; stderr discarded | 🟡 coded |
+| H14 | Hook under Cursor / other agents | ⬜ Phase 2 — CLI is the universal path |
+
+> **H8 is the one to watch.** The gate greps fixed strings; the matcher applies
+> qualified-name rules. If the gate is ever stricter, warnings vanish with no
+> error anywhere. It broke twice during development — once on case sensitivity
+> (registry `Session.user` never fired on `session.user.email`), once on the
+> owner+member path having no gate term. A gate false positive costs 92 ms; a
+> gate false negative costs the product.
+
+---
+
 ## 4. Dashboard (`dashboard/index.html`)
 
 Layout: **people → files graph**. People on the left, files currently in flight on

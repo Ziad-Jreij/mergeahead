@@ -313,6 +313,7 @@ async function main() {
   await contractExtractionCase();
   await registryCase();
   await mirrorCase();
+  await preEditHookCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
@@ -611,6 +612,120 @@ async function mirrorCase() {
 
   rmSync(cache, { recursive: true, force: true });
   delete process.env.AHEAD_CACHE_DIR;
+}
+
+// The PreToolUse hook (ROADMAP.md Phase 1.4) — driven exactly as Claude Code
+// drives it: the documented JSON on stdin, JSON on stdout, advisory only.
+//
+// The property that matters most is the LAST one asserted here. The gate must be
+// a superset of the matcher: it greps fixed strings, the matcher applies
+// qualified-name rules, and when the two drifted the gate silently swallowed the
+// flagship case (registry `Session.user` vs code `session.user.email`). A gate
+// false positive costs one wasted slow path; a gate false negative costs the
+// product.
+async function preEditHookCase() {
+  const { execFileSync } = await import("child_process");
+  const { mkdtempSync, rmSync } = await import("fs");
+  const { tmpdir } = await import("os");
+  const { join } = await import("path");
+  const { write } = await import("./connector/mirror.js");
+  const { gateTerms, mentions } = await import("./server/registry.js");
+
+  const cache = mkdtempSync(join(tmpdir(), "ahead-hook-"));
+  const repo = "/tmp/ahead-hook-test-repo";
+  const env = { ...process.env, AHEAD_CACHE_DIR: cache };
+
+  const prev = process.env.AHEAD_CACHE_DIR;
+  process.env.AHEAD_CACHE_DIR = cache;
+  write(repo, {
+    repoId: "team",
+    registry: [
+      {
+        symbol: "Session.user", kind: "removed", file: "auth/session.py", breaking: true,
+        confidence: "high", username: "alice", branch: "alice/sso", durability: "pushed",
+        replacement: "Session.user_id", intent: "Migrating auth to SSO.",
+        note: "Session.user replaced by user_id: str.",
+      },
+      {
+        symbol: "ownThing", kind: "added", file: "x.py", breaking: false, confidence: "high",
+        username: "bob", branch: "bob/admin", durability: "pushed", note: "mine",
+      },
+    ],
+  }, { me: "bob" });
+  if (prev === undefined) delete process.env.AHEAD_CACHE_DIR;
+  else process.env.AHEAD_CACHE_DIR = prev;
+
+  const runHook = (payload, repoArg = repo) => {
+    const out = execFileSync("bash", ["hooks/pre-edit.sh", repoArg], {
+      input: JSON.stringify(payload),
+      env,
+      encoding: "utf8",
+    });
+    return out.trim() ? JSON.parse(out) : null;
+  };
+
+  const edit = (newString) => ({
+    hook_event_name: "PreToolUse",
+    cwd: repo,
+    tool_name: "Edit",
+    tool_input: { file_path: `${repo}/api/admin.py`, old_string: "x", new_string: newString },
+  });
+
+  // --- the case the product exists for ---
+  const warned = runHook(edit("return session.user.email"));
+  assert(warned, "hook warns when an edit depends on a contract in flight");
+  assert(
+    warned.additionalContext.includes("Session.user"),
+    "the warning names the symbol"
+  );
+  assert(
+    warned.additionalContext.includes("Session.user_id"),
+    "the warning names the replacement to write against instead"
+  );
+  assert(
+    warned.additionalContext.includes("Migrating auth to SSO"),
+    "the warning carries branch intent, which separates a migration from a break"
+  );
+
+  // --- advisory, never blocking ---
+  assert(
+    !JSON.stringify(warned).includes("permissionDecision"),
+    "the hook never returns a permission decision - it reports, it does not block"
+  );
+  assert(
+    warned.hookSpecificOutput?.hookEventName === "PreToolUse",
+    "the hook returns the documented hookSpecificOutput shape"
+  );
+
+  // --- silence is the default ---
+  assert(runHook(edit("return sum(x for x in xs)")) === null, "unrelated edits are silent");
+  assert(runHook(edit("ownThing()")) === null, "a developer's own branch is silent");
+  assert(
+    runHook(edit("session.user"), "/tmp/no-such-ahead-repo") === null,
+    "no connector running means silence, not an error"
+  );
+
+  // --- never break somebody's edit ---
+  const junk = execFileSync("bash", ["hooks/pre-edit.sh", repo], {
+    input: "not json at all Session.user", env, encoding: "utf8",
+  });
+  assert(junk.trim() === "", "malformed input produces no output and does not fail the edit");
+
+  // --- the invariant that bit us: gate ⊇ matcher ---
+  const samples = [
+    ["Session.user", "return session.user.email"],
+    ["Session.user", "s = Session(); return s.user"],
+    ["login", "from auth import login"],
+    ["Order.total", "return order.total"],
+  ];
+  for (const [symbol, code] of samples) {
+    if (!mentions(code, symbol)) continue;
+    const terms = gateTerms(symbol);
+    const opens = terms.some((t) => code.toLowerCase().includes(t.toLowerCase()));
+    assert(opens, `gate is a superset of the matcher for ${symbol} (${code.slice(0, 28)}...)`);
+  }
+
+  rmSync(cache, { recursive: true, force: true });
 }
 
 // A server restart must not erase who is handling what. "▸ alice is handling
