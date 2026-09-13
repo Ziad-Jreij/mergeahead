@@ -12,6 +12,8 @@ import { detectAll, detectAllSemantic } from "./conflicts.js";
 import { proposeTask, proposeAdvisories, taskKey } from "./advisor.js";
 import { summary as aiSummary, banner as aiBanner } from "./aiStatus.js";
 import * as store from "./store.js";
+import { extractAll } from "./contracts.js";
+import { createRegistry, upsert as registryUpsert, remove as registryRemove, summary as registrySummary } from "./registry.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 4000;
@@ -115,6 +117,10 @@ function getRepo(repoId) {
       inFlight: new Set(),
       refineTimer: null,
       refineDueBy: 0,
+      // The contract registry — which public symbols are in flight across every
+      // branch in this room. The coordination layer proper (ROADMAP.md).
+      registry: createRegistry(),
+      extracting: new Set(),
     });
   }
   return state.get(repoId);
@@ -157,6 +163,9 @@ function snapshot(repoId) {
         .filter(([, set]) => set.size > 1)
         .map(([branch]) => branch),
     },
+    // Flat rows, not the registry object: this crosses a socket, and each
+    // connector filters out its own entries when writing its local mirror.
+    registry: registrySummary(repo.registry),
     conflicts: repo.conflicts,
     // A done task has stopped being useful — don't keep surfacing it. `stale`
     // ones stay: they are somebody's claimed work awaiting their decision.
@@ -443,6 +452,67 @@ io.on("connection", (socket) => {
     update(joinedRepo);
   });
 
+  // Connector reports what its BRANCH changes about the public contract.
+  //
+  // Arrives on commit, push, checkout and reconnect — never on a keystroke. The
+  // diff is merge-base..HEAD, so everything here is durable by construction
+  // (ROADMAP.md R5); working-tree edits travel on `changes` and never reach the
+  // registry.
+  socket.on("branch_contracts", async ({ branch, durability, changes, merged }) => {
+    if (!joinedRepo || !devId) return;
+    const repo = getRepo(joinedRepo);
+
+    // Landed work is not in flight. A branch this developer has merged into the
+    // trunk stops warning anyone, even though its entry is keyed to a branch
+    // their connector will never report on again.
+    let cleared = false;
+    for (const gone of merged || []) {
+      registryRemove(repo.registry, devId, gone);
+      cleared = true;
+    }
+
+    // An empty set is meaningful: the branch was merged, rebased away, or the
+    // change was reverted. Clear rather than leaving stale symbols warning
+    // people about work that no longer exists.
+    if (!changes || changes.length === 0) {
+      registryRemove(repo.registry, devId, branch);
+      broadcast(joinedRepo);
+      return;
+    }
+    if (cleared) broadcast(joinedRepo);
+
+    // Extraction costs a model call per file, so never run two passes for the
+    // same branch concurrently — a rapid commit+push would otherwise pay twice
+    // for the same work and race to write the registry.
+    const key = `${devId} ${branch}`;
+    if (repo.extracting.has(key)) return;
+    repo.extracting.add(key);
+
+    try {
+      const contracts = await extractAll(changes, {
+        branch,
+        username: repo.metaByDev[devId]?.username || devId,
+      });
+      registryUpsert(repo.registry, {
+        devId,
+        username: repo.metaByDev[devId]?.username || devId,
+        branch,
+        durability: durability || "committed",
+        contracts,
+        at: Date.now(),
+      });
+      const breaking = contracts.filter((c) => c.breaking).length;
+      console.log(
+        `[ahead] registry: ${devId}@${branch} -> ${contracts.length} contract change(s), ${breaking} breaking`
+      );
+      broadcast(joinedRepo);
+    } catch (e) {
+      console.error("[ahead] contract extraction failed:", e.message);
+    } finally {
+      repo.extracting.delete(key);
+    }
+  });
+
   // Connector reports a push happened -> clear that dev's pending state.
   socket.on("pushed", ({ head, branch, base }) => {
     if (!joinedRepo || !devId) return;
@@ -520,6 +590,9 @@ const reaper = setInterval(() => {
       if (meta.online === false && Date.now() - meta.lastSeen > OFFLINE_TTL_MS) {
         delete repo.metaByDev[devId];
         delete repo.pendingByDev[devId];
+        // Their branches go too: warning people about contracts from a
+        // developer who is no longer in the room is stale by definition.
+        registryRemove(repo.registry, devId);
         changed = true;
       }
     }

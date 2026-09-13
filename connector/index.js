@@ -18,8 +18,11 @@ import {
   getBranch,
   getRemoteUrl,
   getBaseInfo,
+  getBranchDiff,
+  getMergedBranches,
   isPushed,
 } from "./gitDiff.js";
+import { write as writeMirror } from "./mirror.js";
 
 const [, , repoArg, usernameArg, repoIdArg, serverArg] = process.argv;
 
@@ -49,6 +52,50 @@ async function identity() {
     getBaseInfo(repoPath),
   ]);
   return { repoId, username, asConnector: true, token, branch, remote, head, base };
+}
+
+// Report what this BRANCH changes about the public contract, for the registry.
+//
+// Separate from report() on purpose, and driven by a different clock. report()
+// fires on every file event and describes the working tree — the weak,
+// revertible signal. This fires only when HEAD moves (a commit or a push) and
+// describes merge-base..HEAD: work that actually exists and will land.
+//
+// That split is the durability rule from ROADMAP.md R5 expressed in the wiring
+// rather than only in the registry. It is also what keeps extraction affordable:
+// a handful of calls per developer per day instead of one per keystroke.
+let lastContractHead = null;
+
+async function reportContracts(force = false) {
+  const [head, branch, base] = await Promise.all([
+    getHead(repoPath),
+    getBranch(repoPath),
+    getBaseInfo(repoPath),
+  ]);
+  if (!head) return;
+  if (!force && head === lastContractHead) return;
+  lastContractHead = head;
+
+  // Nothing committed on top of the merge-base means nothing durable to report.
+  // Send an empty set anyway: that is how the server learns a branch was
+  // rebased away or merged, and clears its entries.
+  const changes = base.ahead > 0 ? await getBranchDiff(repoPath) : [];
+  const durability = (await isPushed(repoPath)) ? "pushed" : "committed";
+  // Tell the server what has LANDED as well as what is in flight, or a merged
+  // branch keeps warning people about a change that is already in main.
+  const merged = await getMergedBranches(repoPath);
+
+  socket.emit("branch_contracts", {
+    branch,
+    head,
+    base,
+    durability,
+    merged,
+    changes: changes.map((c) => ({ file: c.file, patch: c.patch })),
+  });
+  console.log(
+    `[ahead] branch contracts: ${changes.length} file(s) on ${branch || "detached"} (${durability})`
+  );
 }
 
 async function report() {
@@ -90,6 +137,23 @@ socket.on("connect", async () => {
   socket.emit("join", await identity());
   lastHead = await getHead(repoPath);
   schedule();
+  // Re-send on every connect: the server holds the registry in memory, so a
+  // restart must not leave this branch's contracts missing until the next commit.
+  reportContracts(true).catch((e) =>
+    console.error("[ahead] contract report failed:", e.message)
+  );
+});
+
+// Keep the local mirror current. This is what hooks/pre-edit.sh reads, so it
+// must be written on every snapshot rather than on a timer.
+socket.on("state", (snapshot) => {
+  try {
+    writeMirror(repoPath, snapshot, { me: username });
+  } catch (e) {
+    // A mirror we cannot write is a hook that stays quiet, which is the correct
+    // failure. Never take the daemon down over it.
+    console.error("[ahead] could not write local mirror:", e.message);
+  }
 });
 
 socket.on("rejected", ({ reason }) => {
@@ -126,6 +190,11 @@ async function pollGitIdentity() {
   if (lastIdentity !== null && identity !== lastIdentity) {
     console.log(`[ahead] git state changed → ${branch || "detached"} ${(head || "").slice(0, 7)}`);
     schedule();
+    // A commit, push, checkout or rebase all change what this branch contributes
+    // to the registry.
+    reportContracts().catch((e) =>
+      console.error("[ahead] contract report failed:", e.message)
+    );
   }
   lastIdentity = identity;
 }

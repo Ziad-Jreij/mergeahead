@@ -320,6 +320,7 @@ async function main() {
   await preEditHookCase();
   await modelShapeCase();
   await extractionHygieneCase();
+  await mergedBranchCase();
 
   // Don't leave a state file behind in /tmp on every run.
   const fs = await import("fs");
@@ -800,6 +801,66 @@ async function extractionHygieneCase() {
     merged.some((m) => m.symbol === "login"),
     "deduping does not drop unrelated symbols"
   );
+}
+
+// Landed work must stop warning people (ROADMAP.md R5, the other direction).
+//
+// Found end to end against two real clones: alice merged alice/sso into main and
+// pushed, her connector then reported for `main`, and the registry entry keyed
+// to `alice/sso` was never touched again - so bob kept being warned about a
+// change that was already in main. A connector only ever reports its CURRENT
+// branch, so it must also say which of its branches have landed.
+async function mergedBranchCase() {
+  const { execFileSync } = await import("child_process");
+  const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import("fs");
+  const { tmpdir } = await import("os");
+  const { join } = await import("path");
+  const { getMergedBranches } = await import("./connector/gitDiff.js");
+
+  const repo = mkdtempSync(join(tmpdir(), "ahead-merged-"));
+  const git = (...a) => execFileSync("git", a, { cwd: repo, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@t");
+  git("config", "user.name", "t");
+  mkdirSync(join(repo, "src"));
+  writeFileSync(join(repo, "src/a.py"), "def login(u, p):\n    return 1\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+
+  git("checkout", "-q", "-b", "feature/sso");
+  writeFileSync(join(repo, "src/a.py"), "def authenticate(c):\n    return 1\n");
+  git("commit", "-q", "-am", "sso");
+
+  // Unmerged: nothing has landed, and the current branch is never listed.
+  let merged = await getMergedBranches(repo);
+  assert(!merged.includes("feature/sso"), "the current branch is never reported as merged");
+  assert(!merged.includes("main"), "the trunk is not reported as merged into itself");
+
+  // Merge it and look from main.
+  git("checkout", "-q", "main");
+  git("merge", "-q", "feature/sso");
+  merged = await getMergedBranches(repo);
+  assert(
+    merged.includes("feature/sso"),
+    "once merged into the trunk, a branch is reported so the registry can drop it"
+  );
+  assert(!merged.includes("main"), "the trunk is still excluded when it is the current branch");
+
+  // The registry drops it on that signal.
+  const { createRegistry, upsert, remove, entries } = await import("./server/registry.js");
+  const reg = createRegistry();
+  upsert(reg, {
+    devId: "alice", username: "alice", branch: "feature/sso", durability: "pushed",
+    contracts: [{ symbol: "login", kind: "removed", file: "src/a.py", breaking: true, confidence: "high", note: "n" }],
+  });
+  assert(entries(reg, { excludeDev: "bob" }).length === 1, "an in-flight branch warns");
+  for (const gone of merged) remove(reg, "alice", gone);
+  assert(
+    entries(reg, { excludeDev: "bob" }).length === 0,
+    "a merged branch stops warning - the change has landed and is git's job now"
+  );
+
+  rmSync(repo, { recursive: true, force: true });
 }
 
 // A server restart must not erase who is handling what. "▸ alice is handling

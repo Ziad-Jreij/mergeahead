@@ -144,6 +144,7 @@ Dev A machine                          Dev B machine
             changes: [...] } ],
   trees: { "main": ["alice","bob"], "feature/api": ["carol"] },  // grouped by branch
   sameTree: true,          // false when the team has drifted onto several branches
+  registry: [ ...contract change + { username, branch, durability } ],  // in flight
   conflicts: [ ...conflict ],
   tasks: [ ...task ],
   chat: [ { devId, username, text, ts } ]
@@ -172,6 +173,13 @@ Client → server:
   (dashboard tab or MCP server). `username` becomes the `devId`. If the server has
   `AHEAD_TOKEN` set, a mismatched `token` gets a `rejected` event instead.
 - `changes { changes: [...], branch? }` — connector reports its working-tree diff.
+- `branch_contracts { branch, head, base, durability, merged, changes }` — the
+  connector reports what its BRANCH changes about the public contract. Fires on
+  commit, push, checkout and reconnect — never on a keystroke. `changes` is the
+  merge-base..HEAD diff (durable work, unlike `changes` above), `durability` is
+  `pushed` or `committed`, and `merged` lists that developer's branches already
+  in the trunk so the server can drop their registry entries. This is the event
+  the agent coordination layer runs on.
 - `pushed { head, branch? }` — connector reports a push; clears that dev's pending.
 - `chat { username, text }` — alignment message.
 - `claim_task { taskId }` — a dashboard viewer claims a recommendation task. Server sets

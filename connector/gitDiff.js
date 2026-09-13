@@ -197,6 +197,39 @@ export async function getBranchDiff(repoPath, { context = 5 } = {}) {
   }
 }
 
+// Local branches already merged into the trunk, excluding the current one.
+//
+// The registry has to know when work LANDS, not just when it appears. Without
+// this, a merged branch's symbols warn people forever: the developer switches
+// back to main, their connector reports main, and the entry keyed to the old
+// branch is never touched again.
+//
+// The connector is the only component that can answer this — the server has no
+// git access by design — and it stays read-only: `git branch --merged` reads.
+//
+// The current branch is excluded because it is merged into itself, and removing
+// it would delete the entry the same report is about to write.
+export async function getMergedBranches(repoPath) {
+  const ref = await getDefaultRef(repoPath);
+  if (!ref) return [];
+  try {
+    const [out, current] = await Promise.all([
+      git(repoPath, ["branch", "--format=%(refname:short)", "--merged", ref]),
+      getBranch(repoPath),
+    ]);
+    // The trunk is trivially merged into itself, and it is not "work that
+    // landed" — it is where work lands. Reporting it would ask the server to
+    // drop the trunk's own registry entry on every single report.
+    const trunk = ref.replace(/^origin\//, "");
+    return out
+      .split("\n")
+      .map((b) => b.trim())
+      .filter((b) => b && b !== current && b !== trunk);
+  } catch {
+    return [];
+  }
+}
+
 // True when local HEAD is contained in some remote-tracking branch, i.e. the
 // work has actually left this machine.
 export async function isPushed(repoPath) {
