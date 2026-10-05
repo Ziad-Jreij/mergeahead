@@ -2,6 +2,11 @@
 
 This file is context for Claude Code. Read it fully before making changes.
 
+> **Current direction (2026-10-05): read `PLAN.md` first.** It repositions Ahead
+> as a "tech lead in the loop" (Plan → Scope → Guard → Receipt → Review) and
+> sets the next build step. Parts of this file below are stale; PLAN.md §7 lists
+> what.
+
 ## What this project is
 
 Ahead is a **live pre-push collaboration layer** for git teams. It makes each
