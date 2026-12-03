@@ -383,26 +383,32 @@ export function isExtractable(file) {
 // Two warnings for one fact is the kind of small, constant noise that erodes
 // trust in a pre-edit hook faster than a single bad miss does.
 //
-// Collapse on the last path segment, keeping the most confident and preferring
-// a `removed`/`renamed` verdict over a vaguer one, since that is the entry that
-// tells a reader what to do.
+// Collapse entries with the same last path segment when their owners agree or
+// one of them has none (`stateFile` and `store.stateFile`), keeping the most
+// confident and preferring a `removed`/`renamed` verdict over a vaguer one,
+// since that is the entry that tells a reader what to do. Two different owners
+// (`Order.status`, `Payment.status`) are two different changes.
 const CONF_RANK = { high: 3, medium: 2, low: 1 };
 const KIND_RANK = { removed: 5, renamed: 5, signature_changed: 4, type_changed: 3, behaviour_changed: 2, added: 1 };
 
 export function dedupe(changes) {
-  const best = new Map();
+  const score = (x) => (CONF_RANK[x.confidence] || 0) * 10 + (KIND_RANK[x.kind] || 0);
+  const parts = (x) => String(x.symbol || "").toLowerCase().split(".");
+  const kept = []; // [{ name, owner, change }]
   for (const c of changes) {
-    const key = String(c.symbol || "").split(".").pop().toLowerCase();
-    if (!key) continue;
-    const prev = best.get(key);
-    if (!prev) {
-      best.set(key, c);
+    const p = parts(c);
+    const name = p.pop();
+    if (!name) continue;
+    const owner = p.join(".");
+    const same = kept.find((k) => k.name === name && (!k.owner || !owner || k.owner === owner));
+    if (!same) {
+      kept.push({ name, owner, change: c });
       continue;
     }
-    const score = (x) => (CONF_RANK[x.confidence] || 0) * 10 + (KIND_RANK[x.kind] || 0);
-    if (score(c) > score(prev)) best.set(key, c);
+    if (score(c) > score(same.change)) same.change = c;
+    same.owner ||= owner; // once qualified, only the same owner merges in
   }
-  return [...best.values()];
+  return kept.map((k) => k.change);
 }
 
 // Extract across every changed file in one push. Skips files that cannot carry

@@ -99,6 +99,14 @@ async function identity() {
 // branch@head as last REPORTED to the server. The poll below compares against
 // this, and nothing else — see pollGitIdentity() for why that matters.
 let lastContractIdentity = null;
+// The HEAD we last told the server was pushed. A push is noticed whenever HEAD
+// is on a remote and differs from this, not only when HEAD itself just changed:
+// "commit, wait, then push" leaves HEAD where it was.
+let lastPushedHead = null;
+
+// branch@head plus whether HEAD is pushed: pushing an existing commit changes
+// its durability ("committed" -> "pushed") without changing branch or head.
+const identityOf = (branch, head, pushed) => `${branch}@${head}@${pushed ? "pushed" : "local"}`;
 
 async function reportContracts(force = false) {
   const [head, branch, base] = await Promise.all([
@@ -107,9 +115,10 @@ async function reportContracts(force = false) {
     getBaseInfo(repoPath),
   ]);
   if (!head) return;
+  const pushed = await isPushed(repoPath);
   // Branch as well as head: checking out another branch at the same commit
   // changes which registry entry this developer's work belongs to.
-  const identity = `${branch}@${head}`;
+  const identity = identityOf(branch, head, pushed);
   if (!force && identity === lastContractIdentity) return;
   lastContractIdentity = identity;
 
@@ -117,7 +126,7 @@ async function reportContracts(force = false) {
   // Send an empty set anyway: that is how the server learns a branch was
   // rebased away or merged, and clears its entries.
   const changes = base.ahead > 0 ? await getBranchDiff(repoPath) : [];
-  const durability = (await isPushed(repoPath)) ? "pushed" : "committed";
+  const durability = pushed ? "pushed" : "committed";
   // Tell the server what has LANDED as well as what is in flight, or a merged
   // branch keeps warning people about a change that is already in main.
   const merged = await getMergedBranches(repoPath);
@@ -147,14 +156,14 @@ async function report() {
     getBaseInfo(repoPath),
   ]);
 
-  // New commit landed and it's reachable from a remote -> that's a push.
-  if (head && head !== lastHead) {
-    lastHead = head;
-    if (await isPushed(repoPath)) {
-      socket.emit("pushed", { head, branch, base });
-      console.log(`[ahead] pushed ${head.slice(0, 7)} — pending cleared`);
-      return;
-    }
+  // HEAD is on a remote and we haven't said so yet -> that's a push, whether
+  // it came with a new commit or minutes after one.
+  if (head) lastHead = head;
+  if (head && head !== lastPushedHead && (await isPushed(repoPath))) {
+    lastPushedHead = head;
+    socket.emit("pushed", { head, branch, base });
+    console.log(`[ahead] pushed ${head.slice(0, 7)} — pending cleared`);
+    return;
   }
 
   const changes = redact(rawChanges, privacyFilter(), { sharePatch });
@@ -178,6 +187,8 @@ socket.on("connect", async () => {
   console.log(`[ahead] connected to ${serverUrl} as ${username} (${repoId})`);
   socket.emit("join", await identity());
   lastHead = await getHead(repoPath);
+  // Already pushed when we start is not news: don't clear pending work for it.
+  if (lastPushedHead === null && lastHead && (await isPushed(repoPath))) lastPushedHead = lastHead;
   schedule();
   // Re-send on every connect: the server holds the registry in memory, so a
   // restart must not leave this branch's contracts missing until the next commit.
@@ -239,8 +250,8 @@ socket.on("connect_error", (e) =>
 // same git read it reports on, so there is no gap between "known" and "sent".
 async function pollGitIdentity() {
   if (lastContractIdentity === null) return; // connect-time report not done yet
-  const [branch, head] = await Promise.all([getBranch(repoPath), getHead(repoPath)]);
-  const identity = `${branch}@${head}`;
+  const [branch, head, pushed] = await Promise.all([getBranch(repoPath), getHead(repoPath), isPushed(repoPath)]);
+  const identity = identityOf(branch, head, pushed);
   if (identity !== lastContractIdentity) {
     console.log(`[ahead] git state changed → ${branch || "detached"} ${(head || "").slice(0, 7)}`);
     schedule();

@@ -20,10 +20,10 @@ if [ ! -f "$PIDFILE" ]; then
 fi
 
 # Confirm the pid still belongs to the Merge Ahead process we started before signalling.
+# `ps -o command=` works on Linux and macOS alike (/proc is Linux-only).
 is_ours() {
   local pid="$1"
-  [ -r "/proc/$pid/cmdline" ] || return 1
-  tr '\0' ' ' < "/proc/$pid/cmdline" | grep -qE 'server/index\.js|connector/index\.js|connector/mcp\.js'
+  ps -p "$pid" -o command= 2>/dev/null | grep -qE 'server/index\.js|connector/index\.js|connector/mcp\.js'
 }
 
 stopped=0

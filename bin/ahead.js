@@ -103,6 +103,7 @@ async function up(flags) {
   const repoId = repoIdFor(mainPath);
   const commonDir = resolve(cwd, git(cwd, ["rev-parse", "--git-common-dir"]));
   const port = Number(flags.port || process.env.PORT || 4000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`--port must be a number from 1 to 65535 (got ${flags.port || process.env.PORT}).`);
   const guard = String(flags.guard || process.env.AHEAD_GUARD || "ask");
   if (!["ask", "warn", "off"].includes(guard)) fail("--guard must be ask, warn or off");
 
@@ -202,7 +203,12 @@ async function up(flags) {
   // Report collisions in the terminal as they appear and clear.
   const { io } = await import("socket.io-client");
   const viewer = io(url, { transports: ["websocket"] });
-  viewer.on("connect", () => viewer.emit("join", { repoId, username: "ahead-cli", asConnector: false }));
+  // Same token as the connectors: with AHEAD_TOKEN in the shell or .env, a
+  // viewer without it is refused and the feed would stay silently empty.
+  viewer.on("connect", () =>
+    viewer.emit("join", { repoId, username: "ahead-cli", asConnector: false, token: process.env.AHEAD_TOKEN }));
+  viewer.on("rejected", ({ reason } = {}) =>
+    console.log(`  ${red("!")} The collision feed was refused by the server (${reason}).`));
   const known = new Map();
   viewer.on("state", (s) => {
     const now = new Map();
@@ -282,6 +288,12 @@ function init(flags) {
   settings = stripAhead(settings);
 
   if (flags.remove) {
+    // Nothing installed means nothing to remove: don't create a settings file
+    // (or a ~/.claude directory) just to write an empty object into it.
+    if (!existsSync(target)) {
+      console.log(`${green("✓")} No Merge Ahead hooks to remove (${target} does not exist).`);
+      return;
+    }
     writeFileSync(target, JSON.stringify(settings, null, 2) + "\n");
     console.log(`${green("✓")} Removed Merge Ahead's hooks from ${target}`);
     return;

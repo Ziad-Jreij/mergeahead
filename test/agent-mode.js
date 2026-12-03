@@ -269,7 +269,9 @@ async function aheadUpCase() {
   const search = join(base, "shop-search");
 
   const cache = join(base, "cache");
-  const env = { ...process.env, AHEAD_CACHE_DIR: cache, AHEAD_WORKTREE_POLL_MS: "500", AHEAD_REFINE_DEBOUNCE_MS: "100", AHEAD_REFINE_MAX_WAIT_MS: "300" };
+  // AHEAD_TOKEN set, as it is for anyone who also uses team mode: connectors,
+  // the terminal feed and viewers must all still get in.
+  const env = { ...process.env, AHEAD_CACHE_DIR: cache, AHEAD_WORKTREE_POLL_MS: "500", AHEAD_REFINE_DEBOUNCE_MS: "100", AHEAD_REFINE_MAX_WAIT_MS: "300", AHEAD_TOKEN: "agent-token" };
   delete env.PORT;
   const up = spawn(process.execPath, [join(ROOT, "bin/ahead.js"), "up", "--port", "4107"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
@@ -286,7 +288,7 @@ async function aheadUpCase() {
 
     const viewer = io("http://127.0.0.1:4107", { transports: ["websocket"] });
     let snap = null;
-    viewer.on("connect", () => viewer.emit("join", { repoId: "shop", username: "test", asConnector: false }));
+    viewer.on("connect", () => viewer.emit("join", { repoId: "shop", username: "test", asConnector: false, token: "agent-token" }));
     viewer.on("state", (s) => (snap = s));
     await until(() => snap?.devs.find((d) => d.username === "billing")?.changes.length === 2, "billing's changes to reach the server");
     const main = snap.devs.find((d) => d.username === "main");

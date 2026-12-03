@@ -49,6 +49,9 @@ function textOf(toolName, input) {
   if (toolName === "Edit") {
     return [input.new_string, input.old_string].filter(Boolean).map(String).join("\n");
   }
+  if (toolName === "MultiEdit" && Array.isArray(input.edits)) {
+    return input.edits.flatMap((e) => [e?.new_string, e?.old_string]).filter(Boolean).map(String).join("\n");
+  }
   if (toolName === "NotebookEdit") return String(input.new_source || "");
   return "";
 }

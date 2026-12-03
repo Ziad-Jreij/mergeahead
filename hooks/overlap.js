@@ -18,7 +18,7 @@
 
 import { readFileSync } from "fs";
 import { relative, sep, isAbsolute } from "path";
-import { baseRange, hasBase, toBase, overlaps } from "../server/hunks.js";
+import { baseSpan, collide, hasBase, toBaseRange } from "../server/hunks.js";
 import { canonicalPath } from "../connector/worktrees.js";
 
 const MARGIN = 1; // git conflicts on adjacent lines too, not only shared ones
@@ -52,6 +52,8 @@ function countNewlines(s) {
 // The lines an edit touches in the CURRENT file, or:
 //   { whole: true }  - the edit replaces the file (Write, notebooks)
 //   null             - unknown (old_string no longer found); treated as soft
+// `parts` keeps a MultiEdit's separate edits apart: edits at lines 5 and 80
+// touch those lines, not everything in between.
 export function editRange(toolName, input = {}, currentText = null) {
   if (toolName === "Write" || toolName === "NotebookEdit") return { whole: true };
   const edits =
@@ -62,34 +64,41 @@ export function editRange(toolName, input = {}, currentText = null) {
       : [];
   if (!edits.length || currentText == null) return null;
 
-  let start = Infinity;
-  let end = -Infinity;
+  const parts = [];
   for (const e of edits) {
     const old = String(e.old_string || "");
     if (!old) continue;
     const at = currentText.indexOf(old);
     if (at === -1) continue;
     const s = lineOf(currentText, at);
-    start = Math.min(start, s);
-    end = Math.max(end, s + countNewlines(old));
+    parts.push({ start: s, end: s + countNewlines(old) });
   }
-  return start === Infinity ? null : { start, end };
+  if (!parts.length) return null;
+  return {
+    start: Math.min(...parts.map((p) => p.start)),
+    end: Math.max(...parts.map((p) => p.end)),
+    parts,
+  };
 }
 
-// Does my edit (lines of MY tree) touch their hunks (lines of THEIR tree)?
-// Compared in the committed file's coordinates when the hunks carry them -
-// both trees' own edits shift their line numbers - else in raw lines with a
-// one-line margin, since git also conflicts on adjacent changes.
-export function overlapsHunks(range, hunks = [], myHunks = []) {
+// Does my edit (lines of MY tree) touch their change?
+//
+// In the committed file's coordinates when the hunks carry them - both trees'
+// own edits shift their line numbers - using git's own rules for what
+// conflicts (server/hunks.js collide). Else in raw lines with a one-line
+// margin, since git also conflicts on adjacent changes.
+export function overlapsHunks(range, hunks = [], myHunks = [], { binary = false } = {}) {
   if (!range) return false;
-  if (range.whole) return hunks.length > 0;
-  return hunks.some((h) => {
-    if (hasBase(h)) {
-      const mine = { start: toBase(range.start, myHunks), end: toBase(range.end, myHunks) };
-      return overlaps(mine, baseRange(h));
-    }
-    return range.start <= h.end + MARGIN && h.start - MARGIN <= range.end;
-  });
+  // Replacing the whole file collides with any change of theirs to it.
+  if (range.whole) return hunks.length > 0 || binary;
+  const parts = range.parts || [range];
+  return parts.some((p) =>
+    hunks.some((h) =>
+      hasBase(h)
+        ? collide(toBaseRange(p.start, p.end, myHunks), baseSpan(h))
+        : p.start <= h.end + MARGIN && h.start - MARGIN <= p.end,
+    ),
+  );
 }
 
 function spanOf(hunks) {
@@ -140,7 +149,7 @@ export function findOverlap(
     current == null && toolName !== "Write" ? null : editRange(toolName, input, current);
 
   const mine = state.files.find((f) => f.file === file && f.username === owner.name)?.hunks || [];
-  const rows = others.map((o) => ({ ...o, hard: overlapsHunks(range, o.hunks, mine) }));
+  const rows = others.map((o) => ({ ...o, hard: overlapsHunks(range, o.hunks, mine, { binary: o.binary }) }));
   return {
     file,
     me: owner.name,

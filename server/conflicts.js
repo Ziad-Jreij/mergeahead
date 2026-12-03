@@ -21,7 +21,7 @@
 import { createHash } from "crypto";
 import { recordOk, recordError } from "./aiStatus.js";
 import { requestShape, classifyModel } from "./model.js";
-import { baseRange, hasBase } from "./hunks.js";
+import { baseSpan, collide, hasBase } from "./hunks.js";
 
 // Classification is the HIGH-FREQUENCY call: it fires whenever any two devs'
 // shared-file diffs change, so it dominates the bill. It is also a bounded
@@ -68,10 +68,8 @@ const limit = createLimiter(MAX_CONCURRENT);
 // Compare in the committed file's coordinates when both hunks carry them; see
 // server/hunks.js for why working-tree line numbers drift between trees.
 function rangesOverlap(a, b) {
-  const both = hasBase(a) && hasBase(b);
-  const x = both ? baseRange(a) : a;
-  const y = both ? baseRange(b) : b;
-  return x.start <= y.end && y.start <= x.end;
+  if (hasBase(a) && hasBase(b)) return collide(baseSpan(a), baseSpan(b));
+  return a.start <= b.end && b.start <= a.end;
 }
 
 // ---------------------------------------------------------------------------
@@ -89,8 +87,10 @@ export function classifyPair(devAId, changesA, devBId, changesB) {
     const cb = byFileB.get(ca.file);
     if (!cb) continue; // different files, no conflict
 
-    let hard = false;
-    for (const ha of ca.hunks) {
+    // Git cannot merge two versions of a binary file line by line: any two
+    // changes to one collide, and such a change has no hunks to compare.
+    let hard = Boolean(ca.binary || cb.binary);
+    for (const ha of hard ? [] : ca.hunks) {
       for (const hb of cb.hunks) {
         if (rangesOverlap(ha, hb)) {
           hard = true;
@@ -105,7 +105,9 @@ export function classifyPair(devAId, changesA, devBId, changesB) {
       level: hard ? "hard" : "soft",
       between: [devAId, devBId],
       reason: hard
-        ? "Both editing overlapping lines in the same file."
+        ? ca.binary || cb.binary
+          ? "Both changed the same binary file; git cannot merge it."
+          : "Both editing overlapping lines in the same file."
         : "Both editing the same file, but different sections.",
     });
   }

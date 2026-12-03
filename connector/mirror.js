@@ -77,6 +77,8 @@ export function project(snapshot, { me } = {}) {
               branch: d.branch || null,
               file: c.file,
               hunks: c.hunks || [],
+              // A binary change has no hunks, yet collides with any other change.
+              ...(c.binary ? { binary: true } : {}),
               summary: c.summary || "",
               untracked: Boolean(c.untracked),
               // Enough of their diff for an agent to see WHAT changed (a rename,

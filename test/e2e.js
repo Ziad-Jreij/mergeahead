@@ -696,6 +696,16 @@ async function preEditHookCase() {
     "the warning carries branch intent, which separates a migration from a break"
   );
 
+  // MultiEdit carries its text in edits[], and used to be skipped entirely.
+  const multi = runHook({
+    hook_event_name: "PreToolUse", cwd: repo, tool_name: "MultiEdit",
+    tool_input: { file_path: `${repo}/api/admin.py`, edits: [{ old_string: "x", new_string: "return session.user.email" }] },
+  });
+  assert(
+    multi?.hookSpecificOutput.additionalContext.includes("Session.user"),
+    "a MultiEdit is checked for contracts in flight, like an Edit"
+  );
+
   // --- advisory, never blocking ---
   assert(
     !JSON.stringify(warned).includes("permissionDecision"),
@@ -810,6 +820,15 @@ async function extractionHygieneCase() {
   assert(
     merged.some((m) => m.symbol === "login"),
     "deduping does not drop unrelated symbols"
+  );
+  const owners = dedupe([
+    { symbol: "Order.status", kind: "type_changed", confidence: "high", file: "orders.py" },
+    { symbol: "Payment.status", kind: "removed", confidence: "high", file: "payments.py" },
+    { symbol: "status", kind: "renamed", confidence: "high", file: "payments.py" },
+  ]);
+  assert(
+    owners.filter((m) => /status/i.test(m.symbol)).length === 2,
+    "the same member on two different owners (Order.status, Payment.status) stays two changes"
   );
 }
 

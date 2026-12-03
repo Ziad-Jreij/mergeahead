@@ -448,21 +448,50 @@ async function refine(repoId) {
   }
 }
 
+// A change the rest of the server can rely on: a file name and an array of
+// numeric line ranges. Anything else in a `changes` report is dropped.
+function validChange(c) {
+  return (
+    c && typeof c.file === "string" && c.file &&
+    Array.isArray(c.hunks) &&
+    c.hunks.every((h) => h && Number.isFinite(h.start) && Number.isFinite(h.end))
+  );
+}
+
 io.on("connection", (socket) => {
   let joinedRepo = null;
   let devId = null;
   let myName = "anon";
+
+  // Every client message goes through here: a payload that is not an object
+  // (missing, null, a number) becomes {}, and a handler that throws is logged.
+  // A malformed message from any client must never take the server down for
+  // everyone else in every room.
+  const on = (event, handler) =>
+    socket.on(event, (payload) => {
+      const safe = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+      try {
+        const r = handler(safe);
+        if (r && typeof r.catch === "function") {
+          r.catch((e) => console.error(`[ahead] ${event} handler failed:`, e.message));
+        }
+      } catch (e) {
+        console.error(`[ahead] ${event} handler failed:`, e.message);
+      }
+    });
 
   // A dashboard viewer or a connector joins a repo room.
   //
   // Identity is the username, not the socket id: a connector, that developer's
   // dashboard tab (?me=<username>) and their MCP server are all the same person
   // to the server, and stay so across reconnects.
-  socket.on("join", ({ repoId, username, asConnector, token, branch, remote, head, base, worktree }) => {
+  on("join", ({ repoId, username, asConnector, token, branch, remote, head, base, worktree } = {}) => {
     if (SHARED_TOKEN && token !== SHARED_TOKEN) {
       socket.emit("rejected", { reason: "bad or missing AHEAD_TOKEN" });
       return;
     }
+    if (typeof repoId !== "string" || !repoId) return;
+    if (username !== undefined && typeof username !== "string") return;
     joinedRepo = repoId;
     myName = username || "anon";
     socket.join(repoId);
@@ -489,14 +518,17 @@ io.on("connection", (socket) => {
       repo.pendingByDev[devId] = repo.pendingByDev[devId] || [];
     }
     socket.emit("state", snapshot(repoId));
-    update(repoId);
+    // A viewer (dashboard tab, MCP server, terminal feed) changes nothing about
+    // the room: it gets its snapshot above, and no re-analysis is needed.
+    if (devId) update(repoId);
   });
 
   // Connector reports its current working-tree diff.
-  socket.on("changes", ({ changes, branch, head, base }) => {
+  on("changes", ({ changes, branch, head, base } = {}) => {
     if (!joinedRepo || !devId) return;
     const repo = getRepo(joinedRepo);
-    repo.pendingByDev[devId] = changes || [];
+    if (!repo.metaByDev[devId]) return; // reaped while this socket stayed open
+    repo.pendingByDev[devId] = Array.isArray(changes) ? changes.filter(validChange) : [];
     repo.metaByDev[devId].lastSeen = Date.now();
     if (branch !== undefined) repo.metaByDev[devId].branch = branch;
     if (head !== undefined) repo.metaByDev[devId].head = head;
@@ -510,8 +542,11 @@ io.on("connection", (socket) => {
   // diff is merge-base..HEAD, so everything here is durable by construction
   // (docs/design/roadmap.md R5); working-tree edits travel on `changes` and never reach the
   // registry.
-  socket.on("branch_contracts", async ({ branch, durability, changes, merged }) => {
+  on("branch_contracts", async ({ branch, durability, changes, merged } = {}) => {
     if (!joinedRepo || !devId) return;
+    if (!getRepo(joinedRepo).metaByDev[devId]) return;
+    if (!Array.isArray(merged)) merged = [];
+    if (!Array.isArray(changes)) changes = [];
     const repo = getRepo(joinedRepo);
 
     // Landed work is not in flight. A branch this developer has merged into the
@@ -566,9 +601,10 @@ io.on("connection", (socket) => {
   });
 
   // Connector reports a push happened -> clear that dev's pending state.
-  socket.on("pushed", ({ head, branch, base }) => {
+  on("pushed", ({ head, branch, base } = {}) => {
     if (!joinedRepo || !devId) return;
     const repo = getRepo(joinedRepo);
+    if (!repo.metaByDev[devId]) return;
     repo.pendingByDev[devId] = [];
     repo.metaByDev[devId].pushedHead = head;
     repo.metaByDev[devId].lastSeen = Date.now();
@@ -579,7 +615,7 @@ io.on("connection", (socket) => {
 
   // A dashboard viewer takes ownership of a recommendation. Ownership is by
   // username, so reloading the tab doesn't orphan the task.
-  socket.on("claim_task", ({ taskId }) => {
+  on("claim_task", ({ taskId } = {}) => {
     if (!joinedRepo) return;
     const repo = getRepo(joinedRepo);
     const task = repo.tasks.find((t) => t.id === taskId);
@@ -591,7 +627,7 @@ io.on("connection", (socket) => {
   });
 
   // Owner updates their own task. Anyone else's event is ignored.
-  socket.on("task_status", ({ taskId, status }) => {
+  on("task_status", ({ taskId, status } = {}) => {
     if (!joinedRepo) return;
     if (!["claimed", "resolving", "done"].includes(status)) return;
     const repo = getRepo(joinedRepo);
@@ -603,7 +639,7 @@ io.on("connection", (socket) => {
   });
 
   // Alignment chat from the dashboard.
-  socket.on("chat", ({ username, text }) => {
+  on("chat", ({ username, text } = {}) => {
     if (!joinedRepo || !text) return;
     const repo = getRepo(joinedRepo);
     const ts = Date.now();
@@ -613,7 +649,7 @@ io.on("connection", (socket) => {
       // keys its message list on it.
       id: `${ts.toString(36)}-${repo.chatSeq}`,
       devId: devId || socket.id,
-      username: username || "anon",
+      username: String(username || "anon").slice(0, 100),
       text: String(text).slice(0, 500),
       ts,
     });
@@ -625,7 +661,7 @@ io.on("connection", (socket) => {
   // Agent mode: this connector's worktree was removed (connector/index.js
   // stop()). Forget the agent now rather than keeping it as "offline" for
   // OFFLINE_TTL_MS, which would keep warning other agents about its changes.
-  socket.on("leave", () => {
+  on("leave", () => {
     if (!joinedRepo || !devId) return;
     const repo = getRepo(joinedRepo);
     delete repo.metaByDev[devId];
@@ -690,11 +726,15 @@ async function verifyApiKey() {
     // Same request SHAPE as the real calls (thinking/effort where the model
     // takes them). A bare ping used to pass while every real call 400'd on a
     // parameter the model rejects, so the log said ON and the AI never ran.
-    await new Anthropic().messages.create(
+    const res = await new Anthropic().messages.create(
       { model, max_tokens: 1024, ...requestShape(model, { effort: "low" }),
         messages: [{ role: "user", content: "Reply with: ok" }] },
       { timeout: 15000 }
     );
+    // So /healthz reports the AI layer as reachable from the start, not as
+    // unknown until the first real call.
+    const { recordOk } = await import("./aiStatus.js");
+    recordOk("startup", model, res.usage);
     console.log(`[ahead] Anthropic API reachable (${model}) — semantic conflicts + advisor: ON`);
   } catch (err) {
     const { recordError } = await import("./aiStatus.js");

@@ -47,7 +47,8 @@ One per working tree. On every file change (debounced 400 ms) it runs
   summary: "3 hunk(s) changed",
   patch: "@@ -7,5 +8,4 @@ …",     // capped at 6000 chars; absent for private files
   untracked: false,                // true for a brand-new file
-  private: false }                 // true when only line ranges were shared
+  private: false,                  // true when only line ranges were shared
+  binary: false }                  // true for a binary file (no hunks; any two changes collide)
 ```
 
 `start`/`end` are lines in this working tree. `oldStart`/`oldCount` place the change
@@ -70,10 +71,14 @@ side-effect-free helpers. Only `index.js` orchestrates.
 
 Holds one room per repository. On every report it:
 
-1. recomputes overlaps with the line heuristic (`server/conflicts.js`): same file and
-   overlapping lines is `hard`, same file elsewhere is `soft`;
+1. recomputes overlaps with the line heuristic (`server/conflicts.js`): `hard` when git
+   would report a merge conflict, `soft` for the same file elsewhere. "Would conflict"
+   follows git's own rules (`collide` in `server/hunks.js`): changes to the same or
+   adjacent lines, an insertion next to a changed line, two insertions at one spot,
+   any two changes to a binary file. `test/edge-cases.js` checks this against
+   `git merge-file` on every pair of a few hundred edits;
 2. broadcasts the full state immediately;
-3. after a quiet period (6 s, at most every 20 s), optionally asks Claude to judge the
+3. after a quiet period (6 s, at most every 20 s; at once without an API key), optionally asks Claude to judge the
    overlap at the function level and to write the advisor's task. This only happens
    with `ANTHROPIC_API_KEY` set; without a key it uses deterministic templates.
 

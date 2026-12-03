@@ -74,6 +74,7 @@ hooks/
 dashboard/index.html    single-file UI, no build step
 test/e2e.js             team mode, server, contracts, hooks, MCP (offline)
 test/agent-mode.js      agent mode end to end with real worktrees (offline)
+test/edge-cases.js      collision rules checked against git merge-file; hostile input (offline)
 test/dashboard.js       dashboard edge cases in headless Chrome (needs Chrome)
 scripts/                demos (demo-agents.sh is the main one), backtests, load test
 ```
@@ -83,7 +84,7 @@ scripts/                demos (demo-agents.sh is the main one), backtests, load 
 ```js
 // A change, from the connector. patch is absent for private paths.
 { file, hunks: [{ start, end, oldStart, oldCount, newCount }], summary,
-  patch?, untracked?, private? }
+  patch?, untracked?, private?, binary? }
 
 // A conflict, from server/conflicts.js
 { file, level: "hard" | "soft", between: [a, b], reason, horizon? }
@@ -108,7 +109,7 @@ same name are one participant.
 
 ```bash
 npm install
-npm test                    # both suites, offline (~1-2 min). Must pass before any commit.
+npm test                    # all three suites, offline (~2 min). Must pass before any commit.
 npm run test:agents         # agent mode only
 npm run test:dashboard      # dashboard edge cases in headless Chrome (run after any dashboard change)
 npm run demo                # realistic agent-mode demo in /tmp/ahead-demo

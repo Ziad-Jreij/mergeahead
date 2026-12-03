@@ -145,7 +145,7 @@ After=network.target
 [Service]
 Type=simple
 User=YOUR_VM_USER
-WorkingDirectory=/home/YOUR_VM_USER/ahead
+WorkingDirectory=/home/YOUR_VM_USER/mergeahead
 ExecStart=/usr/bin/node server/index.js
 Restart=always
 RestartSec=3

@@ -10,7 +10,10 @@ import { join } from "path";
 const run = promisify(execFile);
 
 async function git(repoPath, args) {
-  const { stdout } = await run("git", args, {
+  // core.quotePath=false: report non-ASCII paths as themselves, not as
+  // "caf\303\251.py". (Paths with quotes or control characters are still
+  // quoted; parseDiff unquotes those.)
+  const { stdout } = await run("git", ["-c", "core.quotePath=false", ...args], {
     cwd: repoPath,
     maxBuffer: 10 * 1024 * 1024,
   });
@@ -30,20 +33,65 @@ const MAX_PATCH_CHARS = 6000;
 // Truncating mid-class is exactly how an extractor loses a field change.
 const MAX_CONTRACT_PATCH_CHARS = 20000;
 
+// A path as git prints it: bare, or C-quoted ("a/tab\there.py", octal bytes for
+// non-UTF-8 output) when it holds quotes, backslashes or control characters.
+export function unquoteGitPath(s) {
+  if (!s.startsWith('"')) return s;
+  const bytes = [];
+  const esc = { n: 10, t: 9, r: 13, b: 8, f: 12, v: 11, a: 7, '"': 34, "\\": 92 };
+  for (let i = 1; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"') break;
+    if (ch !== "\\") { bytes.push(...Buffer.from(ch, "utf8")); continue; }
+    const next = s[++i];
+    if (/[0-7]/.test(next)) { bytes.push(parseInt(s.slice(i, i + 3), 8)); i += 2; }
+    else bytes.push(esc[next] ?? next.charCodeAt(0));
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+// The post-change path from "diff --git a/X b/Y". Only a first guess: the
+// "+++ b/", "rename to" and deletion lines that follow are unambiguous and win.
+// A bare path may itself contain " b/", so for an unrenamed file (X === Y) take
+// the split that makes both halves equal.
+function headerPath(rest) {
+  const quoted = rest.match(/(?:^"(?:[^"\\]|\\.)*"|^\S+) ("(?:[^"\\]|\\.)*")$/);
+  if (quoted) return unquoteGitPath(quoted[1]).replace(/^b\//, "");
+  const n = (rest.length - 5) / 2;
+  if (Number.isInteger(n) && rest.startsWith("a/") && rest.slice(2 + n, 5 + n) === " b/" &&
+      rest.slice(2, 2 + n) === rest.slice(5 + n)) return rest.slice(5 + n);
+  const m = rest.match(/ b\/(.+)$/);
+  return m ? m[1] : "unknown";
+}
+
 export function parseDiff(diffText, { maxPatchChars = MAX_PATCH_CHARS } = {}) {
   const changes = [];
   let current = null;
+  let oldPath = null;
 
   for (const line of diffText.split("\n")) {
     if (line.startsWith("diff --git ")) {
       if (current) changes.push(current);
-      // "diff --git a/path b/path" -> take the b/ side (post-change path).
-      const m = line.match(/ b\/(.+)$/);
-      current = { file: m ? m[1] : "unknown", hunks: [], patchLines: [] };
+      current = { file: headerPath(line.slice("diff --git ".length)), hunks: [], patchLines: [] };
+      oldPath = null;
       continue;
     }
     if (!current) continue;
     current.patchLines.push(line);
+
+    // git ends these lines with a tab when the path contains a space.
+    if (line.startsWith("+++ ") && line !== "+++ /dev/null") {
+      current.file = unquoteGitPath(line.slice(4).replace(/\t$/, "")).replace(/^b\//, "");
+    } else if (line.startsWith("--- ") && line !== "--- /dev/null") {
+      oldPath = unquoteGitPath(line.slice(4).replace(/\t$/, "")).replace(/^a\//, "");
+    } else if (line === "+++ /dev/null" && oldPath) {
+      current.file = oldPath; // a deleted file keeps its own name
+    } else if (line.startsWith("rename to ")) {
+      current.file = unquoteGitPath(line.slice("rename to ".length));
+    } else if (line.startsWith("Binary files ") || line === "GIT binary patch") {
+      // No hunks to compare, but any two changes to it collide (conflicts.js).
+      current.binary = true;
+    }
 
     const h = line.match(HUNK_RE);
     if (h) {
@@ -111,7 +159,7 @@ const MAX_UNTRACKED_BYTES = 512 * 1024;
 export function synthesizeNewFile(file, buffer, { maxPatchChars = MAX_PATCH_CHARS } = {}) {
   const head = buffer.subarray(0, 8000);
   if (head.includes(0)) {
-    return { file, hunks: [{ start: 1, end: 1 }], summary: "new binary file", untracked: true };
+    return { file, hunks: [{ start: 1, end: 1 }], summary: "new binary file", untracked: true, binary: true };
   }
   const text = buffer.toString("utf8");
   const lines = text.length ? text.replace(/\n$/, "").split("\n") : [];

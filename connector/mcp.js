@@ -54,23 +54,30 @@ const token = process.env.AHEAD_TOKEN || null;
 // tree of its own; the connector daemon does that.
 
 let snapshot = { repoId, devs: [], conflicts: [], tasks: [], chat: [], trees: {} };
-let connected = false;
+// Ready only once a real snapshot has arrived. Being connected is not enough:
+// answering from the empty placeholder above says "nobody is editing this
+// file" before we know, which is the one answer that must never be a guess.
+let live = false;
+let refused = null;
 
 const socket = io(serverUrl, { transports: ["websocket"] });
 
 socket.on("connect", () => {
-  connected = true;
   socket.emit("join", { repoId, username, asConnector: false, token });
 });
-socket.on("disconnect", () => (connected = false));
-socket.on("state", (s) => (snapshot = s));
+socket.on("disconnect", () => (live = false));
+socket.on("state", (s) => {
+  snapshot = s;
+  live = true;
+  refused = null;
+});
+socket.on("rejected", ({ reason } = {}) => (refused = reason || "rejected"));
 
-// Give the socket a moment to deliver a first snapshot before answering.
 async function ready() {
-  for (let i = 0; i < 40 && !connected; i++) {
+  for (let i = 0; i < 40 && !live && !refused; i++) {
     await new Promise((r) => setTimeout(r, 50));
   }
-  return connected;
+  return live;
 }
 
 function text(value) {
@@ -82,6 +89,12 @@ function text(value) {
 }
 
 function offline() {
+  if (refused) {
+    return text({
+      error: `The Merge Ahead server at ${serverUrl} refused this MCP server: ${refused}.`,
+      hint: "Set AHEAD_TOKEN for the MCP server to the same value the server uses.",
+    });
+  }
   return text({
     error: `Not connected to the Merge Ahead server at ${serverUrl}.`,
     hint: "Is the sync server running, and is this developer's connector daemon started?",
@@ -130,8 +143,9 @@ server.registerTool(
         .describe("Repo-relative path, e.g. 'src/auth.py'"),
     },
   },
-  async ({ file }) => {
+  async ({ file: raw }) => {
     if (!(await ready())) return offline();
+    const file = toRepoPath(raw);
     const editors = snapshot.devs
       .filter((d) => d.changes.some((c) => c.file === file))
       .map((d) => ({

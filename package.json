@@ -42,7 +42,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node test/e2e.js && node test/agent-mode.js",
+    "test": "node test/e2e.js && node test/agent-mode.js && node test/edge-cases.js",
     "test:e2e": "node test/e2e.js",
     "test:agents": "node test/agent-mode.js",
     "test:dashboard": "node test/dashboard.js",
@@ -57,7 +57,8 @@
     "stop": "bash scripts/stop.sh",
     "loadtest": "node scripts/load-test.js",
     "prevented": "node scripts/prevented.mjs",
-    "parallel": "node scripts/parallel-work.mjs"
+    "parallel": "node scripts/parallel-work.mjs",
+    "test:edge": "node test/edge-cases.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",
