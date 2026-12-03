@@ -64,28 +64,3 @@ jobs:
             exit 1
           fi
           echo "read-only boundary intact"
-
-  # The hooks are shell scripts and macOS differs in small ways that matter
-  # (shasum instead of sha256sum, /tmp is a link to /private/tmp, BSD tools).
-  macos:
-    runs-on: macos-latest
-    # GitHub counts time spent waiting for a free macOS machine against this
-    # limit, and those are often scarce: at 15 minutes jobs were cancelled
-    # before a machine arrived. The suite itself takes a few minutes.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Configure git
-        run: |
-          git config --global user.email "ci@ahead.local"
-          git config --global user.name "Ahead CI"
-      - name: Run the test suites
-        env:
-          ANTHROPIC_API_KEY: ""
-          AHEAD_TOKEN: ""
-        run: npm test

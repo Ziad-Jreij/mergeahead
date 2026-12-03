@@ -1,0 +1,37 @@
+name: macos
+
+# The hooks are shell scripts and macOS differs in small ways that matter
+# (shasum instead of sha256sum, /tmp is a link to /private/tmp, BSD tools), so
+# the suite runs on a Mac too. Not on every push: GitHub's hosted macOS machines
+# are often scarce, and when none is free within about 15 minutes GitHub cancels
+# the job before it starts. On push that marked main as failing, and turned the
+# README's test badge red, when no test had run. Every push is still tested on
+# Linux (test.yml); this runs nightly and on demand (Actions > macos > Run
+# workflow), and a capacity cancellation only means trying again later.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    # Covers the run itself, which takes a few minutes. Waiting for a machine
+    # is not what this limits: GitHub gives up on that separately.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Configure git
+        run: |
+          git config --global user.email "ci@ahead.local"
+          git config --global user.name "Merge Ahead CI"
+      - name: Run the test suites
+        env:
+          ANTHROPIC_API_KEY: ""
+          AHEAD_TOKEN: ""
+        run: npm test
