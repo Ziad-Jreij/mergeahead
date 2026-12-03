@@ -1,8 +1,9 @@
 <h1 align="center">Merge Ahead</h1>
 
 <p align="center">
-  <b>See when your parallel coding agents are about to collide, before they commit.</b><br>
-  A live, read-only radar for git worktrees. Works with Claude Code, Cursor, Codex and any MCP agent.
+  <b>Catch overlapping edits and cross-file breaks between parallel coding agents, before they commit.</b><br>
+  A live, read-only radar for git worktrees. No locks, nothing for the agents to declare.<br>
+  Works with Claude Code, Cursor, Codex and any MCP agent.
 </p>
 
 <p align="center">
@@ -66,6 +67,7 @@ In your project, start Merge Ahead and leave it running while your agents work:
 ```bash
 cd ~/code/your-project
 ahead up
+ahead doctor      # in another terminal: checks the setup and says what is missing
 ```
 
 Start your agents the way you normally do, each in its own worktree: `claude -w sso`
@@ -155,8 +157,10 @@ The complete walkthrough, with every output, is in [docs/example.md](docs/exampl
 2. **The server** inside `ahead up` listens on `127.0.0.1` only. It works out which
    changes would conflict, using the same rules git uses when it merges, and keeps a
    small local file per worktree up to date.
-3. **The hooks** read that file. When no other agent is in the file being edited, the
-   check finishes in a few milliseconds without starting Node.
+3. **The hooks** read that file, so the check before an edit needs no network and, when
+   no other agent is in the file, does not start Node. What counts as a conflict follows
+   git's own merge rules, checked against `git merge-file` on 395 pairs of edits in the
+   test suite.
 
 Data shapes, socket events and design notes: [docs/how-it-works.md](docs/how-it-works.md).
 
@@ -172,6 +176,23 @@ Data shapes, socket events and design notes: [docs/how-it-works.md](docs/how-it-
 Merge Ahead only reads git, so it works whatever created the worktrees: Claude Code,
 Cursor, Conductor or plain `git worktree`. What each agent can and cannot do is
 described in [docs/agents.md](docs/agents.md).
+
+## How it compares
+
+- **Worktree managers** (Conductor, Claude Squad, Vibe Kanban, Crystal) create and run
+  agents in separate worktrees. Conflicts still appear when you merge. Merge Ahead runs
+  alongside any of them.
+- **[clash](https://github.com/clash-sh/clash)** also checks before each edit in Claude
+  Code. It asks whenever another worktree has uncommitted changes to the file, and it
+  simulates merges of the worktrees' committed branches. Merge Ahead compares lines, so
+  an edit elsewhere in the file is a note rather than a question; it shows the agent
+  the other agent's diff; and it flags cross-file breaks. clash also covers work agents
+  have already committed on their branches, which Merge Ahead's agent mode does not yet.
+- **[foremerge](https://github.com/naw103/foremerge)** and
+  **[mcp_agent_mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust)** have
+  agents declare their intent or reserve files through MCP before they work. Merge
+  Ahead reads the changes agents actually make, so an agent that skips a step is still
+  covered.
 
 ## Configuration
 
@@ -215,7 +236,8 @@ No. Merge Ahead reads each worktree's real changes. Agents don't declare their p
 take locks, so an agent that forgets a step is still covered.
 
 **Will it slow my agents down?**
-No. The check before each edit reads a small local file and takes a few milliseconds.
+No. The check before each edit takes about 2 ms when Merge Ahead is not running and
+about 7 ms when it is (measured on Linux), and needs no network.
 
 **Will it block my agents?**
 It never blocks an edit on its own. Changes elsewhere in the same file produce a note
@@ -241,11 +263,17 @@ and tested. See [docs/team-mode.md](docs/team-mode.md).
 
 ## Roadmap
 
-Version 0.1 covers the check before edits, the dashboard and the agent integrations.
-Next are **task scopes**, which tell each agent which files it owns, and **session
-receipts**, which record what an agent changed and what it did not verify, so one
-person can supervise several agents without reading every line. The direction is in
-[docs/design/plan.md](docs/design/plan.md).
+Version 0.1 covers the check before edits, cross-file breaks, the dashboard and the
+agent integrations. Next:
+
+- **Committed work on agents' branches.** Today agent mode compares each worktree with
+  its own last commit, so an agent that commits as it goes drops out of view until it
+  merges. Comparing against the branch point closes that gap.
+- **Task scopes**, which tell each agent which files it owns, and **session receipts**,
+  which record what an agent changed and what it did not verify, so one person can
+  supervise several agents without reading every line.
+
+The longer-term direction is in [docs/design/plan.md](docs/design/plan.md).
 
 ## Contributing
 

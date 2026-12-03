@@ -11,7 +11,7 @@
 // command that writes. See CLAUDE.md, "the read-only boundary".
 
 import { spawn, execFileSync } from "child_process";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync } from "fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync, statSync, realpathSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
 import { homedir } from "os";
@@ -66,6 +66,9 @@ ${bold("Agent mode")} (one machine, several agents in git worktrees)
   ahead mcp [--cwd <dir>]
       MCP server for an agent (check_files and more). For Claude Code:
       claude mcp add --scope user merge-ahead -- node ${join(ROOT, "bin", "ahead.js")} mcp
+  ahead doctor
+      Check that everything is in place: Node, git, which agents are set up,
+      the hook scripts, and whether ahead up is running for this repository.
   ahead debug on|off
       Copy the raw input of every pre-edit hook to ~/.cache/ahead/hook-debug.jsonl.
 
@@ -357,6 +360,70 @@ function init(flags) {
   }
 }
 
+// `ahead doctor`: is everything in place for this repository? Each line is a
+// check a user would otherwise have to know to make. Read-only, like the rest.
+async function doctor() {
+  const ok = (msg) => console.log(`  ${green("✓")} ${msg}`);
+  const bad = (msg, fix) => console.log(`  ${red("✗")} ${msg}${fix ? `\n      ${dim(fix)}` : ""}`);
+  const info = (msg) => console.log(`  ${dim("·")} ${msg}`);
+  let problems = 0;
+  console.log(`${bold("Merge Ahead")} ${dim("v" + pkg.version)} doctor\n`);
+
+  const major = Number(process.versions.node.split(".")[0]);
+  if (major >= 20) ok(`Node ${process.versions.node}`);
+  else { problems++; bad(`Node ${process.versions.node}: version 20 or later is needed`, "Install a current Node from nodejs.org"); }
+  try { ok(git(process.cwd(), ["--version"])); } catch { problems++; bad("git not found", "Install git"); }
+  const hashTool = ["sha256sum", "shasum"].find((t) => { try { execFileSync("sh", ["-c", `command -v ${t}`], { stdio: "ignore" }); return true; } catch { return false; } });
+  if (hashTool) ok(`hook tools present (${hashTool})`);
+  else { problems++; bad("neither sha256sum nor shasum found: the hooks cannot find their data", "Install coreutils"); }
+
+  // This repository.
+  const { listWorktrees } = await import("../connector/worktrees.js");
+  let worktrees = [];
+  try { worktrees = await listWorktrees(process.cwd()); } catch {}
+  if (worktrees.length) ok(`${worktrees.length} worktree${worktrees.length === 1 ? "" : "s"} in this repository`);
+  else info("not inside a git repository (run doctor in your project to check it too)");
+
+  // Agents set up. The hooks must point at files that exist and can run.
+  const hookOk = (file) => { try { return existsSync(file) && (statSync(file).mode & 0o111) !== 0; } catch { return false; } };
+  const claudeFiles = [join(claudeDir(), "settings.json")];
+  if (worktrees.length) claudeFiles.push(join(worktrees[0].path, ".claude", "settings.local.json"));
+  const claude = claudeFiles.find((f) => { try { return readFileSync(f, "utf8").includes("hooks/pre-edit.sh"); } catch { return false; } });
+  const cursor = (() => { try { return readFileSync(join(cursorDir(), "hooks.json"), "utf8").includes("hooks/cursor/"); } catch { return false; } })();
+  const codex = (() => { try { return readFileSync(join(codexDir(), "config.toml"), "utf8").includes(MCP_NAME); } catch { return false; } })();
+  if (claude) ok(`Claude Code hooks installed (${claude})`);
+  if (cursor) ok(`Cursor hooks installed (${join(cursorDir(), "hooks.json")}); restart Cursor after installing`);
+  if (codex) ok(`Codex MCP server installed (${join(codexDir(), "config.toml")})`);
+  if (!claude && !cursor && !codex) {
+    problems++;
+    bad("no agent is set up to receive warnings", "Run once: ahead init (Claude Code), ahead init --agent cursor, or --agent codex");
+  }
+  const scripts = ["hooks/pre-edit.sh", "hooks/session-start.sh", "hooks/cursor/pre-tool-use.sh", "hooks/cursor/session-start.sh"];
+  const broken = scripts.filter((f) => !hookOk(join(ROOT, f)));
+  if (broken.length) { problems++; bad(`hook scripts missing or not executable: ${broken.join(", ")}`, `chmod +x ${broken.map((f) => join(ROOT, f)).join(" ")}`); }
+  else ok("hook scripts present and executable");
+
+  // Is `ahead up` running for this worktree? Its connector keeps a mirror.
+  if (worktrees.length) {
+    const { read } = await import("../connector/mirror.js");
+    // The deepest worktree containing this folder: worktrees nest inside the
+    // main checkout (.claude/worktrees/), so the first prefix is not enough.
+    const cwd = realpathSync(process.cwd());
+    const here = [...worktrees].sort((a, b) => b.path.length - a.path.length)
+      .find((w) => cwd === w.path || cwd.startsWith(w.path + "/")) || worktrees[0];
+    const state = read(here.path);
+    if (state) {
+      const others = new Set((state.files || []).map((f) => f.username).filter((u) => u !== state.me));
+      ok(`ahead up is running for this worktree (${state.me}); ${others.size} other agent${others.size === 1 ? "" : "s"} with changes`);
+    } else {
+      info("ahead up is not running for this repository (start it with: ahead up)");
+    }
+  }
+
+  console.log(problems ? `\n${problems} thing${problems === 1 ? "" : "s"} to fix.` : `\nAll set.`);
+  if (problems) process.exitCode = 1;
+}
+
 // `ahead debug on|off`: keep a copy of the raw input every pre-edit hook
 // receives, to check an agent's real hook format. Local file only.
 function debug(rest) {
@@ -397,6 +464,9 @@ switch (cmd) {
   case "mcp":
     // Raw args: the MCP server reads --cwd itself.
     await runScript("connector/mcp.js", args);
+    break;
+  case "doctor":
+    await doctor();
     break;
   case "debug":
     debug(rest);

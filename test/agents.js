@@ -97,6 +97,14 @@ async function initCase() {
   assert(readFileSync(join(TMP, "codex/config.toml"), "utf8") === toml, "removing restores Codex's config exactly");
   assert(!existsSync(join(TMP, "codex/AGENTS.md")), "removing deletes an AGENTS.md that only held our block");
 
+  // `ahead doctor` says what is missing, and exits non-zero until it is fixed.
+  const empty = { CLAUDE_CONFIG_DIR: join(TMP, "doc-claude"), AHEAD_CURSOR_HOME: join(TMP, "doc-cursor"), CODEX_HOME: join(TMP, "doc-codex") };
+  const before = spawnSync(process.execPath, [join(ROOT, "bin/ahead.js"), "doctor"], { cwd: TMP, encoding: "utf8", env: { ...process.env, ...empty } });
+  assert(before.status === 1 && /no agent is set up/.test(before.stdout) && /ahead init/.test(before.stdout), "ahead doctor reports that no agent is set up, and how to fix it");
+  spawnSync(process.execPath, [join(ROOT, "bin/ahead.js"), "init"], { env: { ...process.env, ...empty } });
+  const after = spawnSync(process.execPath, [join(ROOT, "bin/ahead.js"), "doctor"], { cwd: TMP, encoding: "utf8", env: { ...process.env, ...empty } });
+  assert(after.status === 0 && /Claude Code hooks installed/.test(after.stdout) && /All set/.test(after.stdout), "after ahead init, ahead doctor is satisfied");
+
   const bad = cli(["init", "--agent", "vim"]);
   assert(bad.status !== 0 && /docs\/agents\.md/.test(bad.stderr), "an unknown agent points to docs/agents.md");
   const proj = cli(["init", "--agent", "cursor", "--project"]);

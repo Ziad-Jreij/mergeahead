@@ -60,7 +60,7 @@ Things to know:
   like any other. Its hooks don't necessarily run inside the worktree, so the hook finds
   the right one from the path of the file being edited.
 
-If something doesn't fire, [check what Cursor sends](#checking-what-your-agent-sends).
+If something doesn't fire, run `ahead doctor` first, then [check what Cursor sends](#checking-what-your-agent-sends).
 Undo: `ahead init --agent cursor --remove`.
 
 ## Codex CLI
