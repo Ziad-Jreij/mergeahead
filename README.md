@@ -31,8 +31,9 @@ the two edits would conflict, it asks you first.
   receives their diff. If the edit would conflict with their lines, your editor asks
   you before it goes ahead.
 - **Breaks git cannot see.** When an agent writes a call to a function that another
-  agent is renaming or re-signing in a different file, it is shown the new signature.
-  Git would merge both files without a conflict; the code would fail when it runs.
+  agent is renaming or re-signing in a different file, it is shown the new signature,
+  and the dashboard flags the call. Git would merge both files without a conflict; the
+  code would fail when it runs.
 - **A briefing at the start of each session.** A new agent starts out knowing what the
   others are working on.
 - **A live dashboard.** Every agent, every file in progress, the exact lines each one

@@ -17,6 +17,7 @@
 import { randomBytes } from "crypto";
 import { recordOk, recordError } from "./aiStatus.js";
 import { requestShape, advisorModel } from "./model.js";
+import { crossFile, symbolLabel } from "./symbols.js";
 
 // The advisor is the LOW-FREQUENCY, HIGH-VALUE call: one per file-conflict,
 // deduped by taskKey, so a busy day is tens of calls — not thousands. Its
@@ -185,6 +186,37 @@ const WIDE_SURFACE = 5;
 export function proposeAdvisories(pipelineState) {
   const devs = (pipelineState.devs || []).filter((d) => d.online !== false);
   const out = [];
+
+  // 0. Agent mode: one agent's new code uses a function or class that another
+  //    agent is removing, renaming or re-signing in a different file. Git will
+  //    merge both files cleanly; the code fails when it runs.
+  if (pipelineState.mode === "agents") {
+    for (const u of crossFile(devs).uses) {
+      const did = u.kind === "removed" ? "removing" : u.kind === "renamed" ? "renaming" : "changing the signature of";
+      const change = u.after ? `\n  before: ${u.before}\n  after:  ${u.after}` : `\n  was: ${u.before}`;
+      out.push({
+        id: newId(),
+        kind: "advice",
+        key: `advice:xref:${u.username}:${u.file}:${u.owner}:${u.name}`,
+        // Plain text: the dashboard shows titles and descriptions as written.
+        title: `${u.username} calls ${symbolLabel(u)}, which ${u.owner} is ${u.kind === "signature" ? "changing" : did}`,
+        description: `${u.owner} is ${did} ${symbolLabel(u)} in ${u.definedIn}, and ${u.username}'s change to ${u.file} uses it. ` +
+          `Git will merge both files without a conflict, so a mismatch would only show when the code runs.`,
+        file: u.file,
+        between: [u.username, u.owner],
+        severity: "soft",
+        promptFor: u.username,
+        prompt: `Another coding agent, ${u.owner}, is ${did} \`${u.name}\` in \`${u.definedIn}\` and has not committed yet:${change}\n\n` +
+          `My uncommitted change to \`${u.file}\` uses \`${u.name}\`. Check every place my changes use it. ` +
+          `Make them work with ${u.owner}'s new version, or tell me why they can't. ` +
+          `Do not edit \`${u.definedIn}\`; that is ${u.owner}'s work. Then summarize what you changed.`,
+        status: "open",
+        owner: null,
+        ownerName: null,
+        createdAt: Date.now(),
+      });
+    }
+  }
 
   // 1. Someone is on a different branch from everyone else, with work pending.
   //    Not in agent mode: parallel agents each get their own worktree and

@@ -534,6 +534,25 @@ async function main() {
     closeAll();
   });
 
+  await kase("D6", "a call in one agent's file to a function another agent re-signs elsewhere is shown on both cards, in the header and as a note", async () => {
+    const sso = await mk("d6", "sso"), rl = await mk("d6", "ratelimit");
+    sso.send([ch("src/auth.py", [[7, 7]], { patch: "diff --git a/src/auth.py b/src/auth.py\n--- a/src/auth.py\n+++ b/src/auth.py\n@@ -7 +7 @@\n-def login(email: str, password: str) -> User:\n+def login(token: str) -> User:" })]);
+    rl.send([ch("src/api.py", [[9, 10]], { patch: "diff --git a/src/api.py b/src/api.py\n--- a/src/api.py\n+++ b/src/api.py\n@@ -9 +9,2 @@\n-    user = login(e, p)\n+    try:\n+        user = login(e, p)" })]);
+    await page.goto(url("d6"));
+    await page.waitFor(`/1 cross-file/.test(document.getElementById("spread").textContent)`, 5000, "the header to count it");
+    const cards = await page.eval(`Object.fromEntries([...document.querySelectorAll("#files .node-file")].map((e) => [e.dataset.key, e.querySelector(".f-sym").textContent]))`);
+    check(/sso changes the signature of login\(\)/.test(cards["src/auth.py"]), "auth.py card: " + cards["src/auth.py"]);
+    check(/ratelimit calls login\(\), which sso is changing in src\/auth\.py/.test(cards["src/api.py"]), "api.py card: " + cards["src/api.py"]);
+    await page.waitFor(`[...document.querySelectorAll("#recs .rec-title")].some((e) => e.textContent === "ratelimit calls login(), which sso is changing")`, 5000, "the advisor note");
+    const btn = await page.eval(`[...document.querySelectorAll("#recs .rec")].find((r) => r.textContent.includes("calls login()")).querySelector(".acts button").textContent`);
+    check(btn === "Copy prompt for ratelimit", "button: " + btn);
+    check(!(await page.eval(`[...document.querySelectorAll("#recs .rec-desc")].some((e) => e.textContent.includes("\`"))`)), "a description shows raw backticks");
+    await page.eval(`openDiff("src/api.py")`);
+    check(/before: def login\(email/.test(await page.eval(`document.getElementById("diffBody").innerText`)), "the diff panel shows the signature before and after");
+    await page.key("Escape");
+    closeAll();
+  });
+
   // ---- E. lifecycle
   await kase("E1", "an agent whose connector drops shows as offline; reconnecting restores it without a duplicate", async () => {
     const a = await mk("e1", "sso");

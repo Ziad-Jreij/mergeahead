@@ -242,6 +242,18 @@
     font-size: var(--t-micro); color: var(--text-3); opacity: 0; transition: opacity .15s;
   }
   .node-file:hover::after, .node-file:focus-visible::after { opacity: 1; }
+  /* Code another agent is changing, used from a different file: git merges
+     both, so this is shown where the use is, not as a collision. */
+  .f-sym { margin-top: 7px; display: flex; flex-direction: column; gap: 3px;
+           font-size: var(--t-micro); color: var(--text-2); }
+  .f-sym:empty { display: none; }
+  .f-sym code { font-family: var(--mono); color: var(--text); }
+  .f-sym .use { color: var(--amber); font-weight: var(--w-medium); }
+  .f-sym .use code { color: var(--amber); }
+  .node-file.xref:not(.hard):not(.soft) { border-left-color: var(--amber); }
+  .diff-note.xref code, .diff-note.def code { font-family: var(--mono); }
+  .diff-note.def { background: var(--bg-3); border-color: var(--line); }
+  .diff-note pre { margin: 6px 0 0; font-family: var(--mono); font-size: var(--t-sm); white-space: pre-wrap; }
 
   .empty { color: var(--text-3); font-size: var(--t-md); line-height: 1.7; padding: 8px 2px; }
   .empty code { font-family: var(--mono); font-size: var(--t-sm); background: var(--bg-2);
@@ -630,6 +642,12 @@ const whoChip = (name, extra = "") =>
 // Plain words for the two levels. "Hard"/"soft" are this codebase's terms, not
 // the reader's.
 const LEVEL = { hard: "Overlapping lines", soft: "Same file" };
+// `login()` for a function, `Session` for a class or type.
+const symLabel = (s) =>
+  /^\s*(export\s+)?(default\s+)?(abstract\s+)?(pub(\([^)]*\))?\s+)?(class|struct|interface|type|enum|trait)\b/.test(s.before || "")
+    ? s.name : `${s.name}()`;
+const SYM_DID = { removed: "removes", renamed: "renames", signature: "changes the signature of" };
+const SYM_DONE = { removed: "has removed it from", renamed: "has renamed it in", signature: "has changed its signature in" };
 const HORIZON = { now: "on push", later: "at merge", unsure: "approximate" };
 
 let latest = null;          // last snapshot
@@ -813,10 +831,12 @@ function render(state) {
     : nBranch > 1
     ? `${n} people · ${nBranch} branches`
     : `${n} ${n === 1 ? "person" : "people"}`;
+  const nX = new Set((state.crossfile || []).map((u) => `${u.file}|${u.name}`)).size;
   const summary = who +
     (nHard ? ` · <span class="hard">${nHard} overlapping</span>` : "") +
     (nSoft ? ` · <span class="soft">${nSoft} shared</span>` : "") +
-    (n > 1 && !nHard && !nSoft ? " · no collisions" : "");
+    (nX ? ` · <span class="soft">${nX} cross-file</span>` : "") +
+    (n > 1 && !nHard && !nSoft && !nX ? " · no collisions" : "");
   if (spread.innerHTML !== summary) spread.innerHTML = summary;
   spread.title = Object.entries(state.trees || {})
     .map(([b, who]) => `${b}: ${who.join(", ")}`).join("\n");
@@ -889,7 +909,7 @@ function render(state) {
         el.tabIndex = 0;
         el.setAttribute("role", "button");
         el.innerHTML = `<div class="f-top"><span class="f-path"></span><span class="f-flag"></span></div>
-                        <div class="f-who"></div>`;
+                        <div class="f-who"></div><div class="f-sym"></div>`;
         el.addEventListener("click", () => openDiff(el.dataset.key));
         el.addEventListener("keydown", (e) => {
           if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDiff(el.dataset.key); }
@@ -921,8 +941,19 @@ function render(state) {
         }).join("");
         const whoEl = el.querySelector(".f-who");
         if (whoEl.dataset.h !== whoHtml) { whoEl.dataset.h = whoHtml; whoEl.innerHTML = whoHtml; }
+        // What this file's changes do to code other files use, and code here
+        // that uses something another agent is changing elsewhere.
+        const defs = (state.symbols || []).filter((x) => x.file === f.file);
+        const uses = (state.crossfile || []).filter((x) => x.file === f.file);
+        const symHtml =
+          defs.map((x) => `<span>${esc(x.username)} ${SYM_DID[x.kind] || "changes"} <code>${esc(symLabel(x))}</code></span>`).join("") +
+          uses.map((x) => `<span class="use">⚠ ${esc(x.username)} calls <code>${esc(symLabel(x))}</code>, which ${esc(x.owner)} is changing in <code>${esc(x.definedIn)}</code></span>`).join("");
+        const symEl = el.querySelector(".f-sym");
+        if (symEl.dataset.h !== symHtml) { symEl.dataset.h = symHtml; symEl.innerHTML = symHtml; }
+        el.classList.toggle("xref", uses.length > 0);
         el.setAttribute("aria-label",
-          `${f.file}. ${flagText || "No collision"}. Changed by ${f.touchers.map((t) => t.username).join(", ")}. Open the diff.`);
+          `${f.file}. ${flagText || "No collision"}. Changed by ${f.touchers.map((t) => t.username).join(", ")}.` +
+          `${uses.length ? ` Uses ${uses.map((x) => symLabel(x)).join(", ")}, which another agent is changing.` : ""} Open the diff.`);
       });
   }
 
@@ -996,7 +1027,7 @@ function render(state) {
         setText(el.querySelector(".age"), ago(t.createdAt));
         setText(el.querySelector(".rec-title"), t.title);
         setText(el.querySelector(".rec-desc"), t.description || "");
-        const recWho = t.between.map((id) => whoChip(names[id] || id)).join(t.kind === "advice" ? " " : " ↔ ");
+        const recWho = t.between.map((id) => whoChip(names[id] || id)).join(t.kind === "advice" ? " · " : " ↔ ");
         const recWhoEl = el.querySelector(".rec-who");
         if (recWhoEl.dataset.h !== recWho) { recWhoEl.dataset.h = recWho; recWhoEl.innerHTML = recWho; }
 
@@ -1155,7 +1186,17 @@ function renderDiff(file) {
     ? `<div class="diff-note ${esc(level)}"><b>${LEVEL[level] || esc(level)}.</b> ${esc(conflict.reason)}${
         level === "hard" ? " Git will report a conflict when these are merged." : ""}</div>` : "";
 
-  $("diffBody").innerHTML = note + touchers.map(({ d, c }) => `
+  const change = (x) => x.after ? `before: ${x.before}\nafter:  ${x.after}` : `was: ${x.before}`;
+  const xNotes =
+    (latest.crossfile || []).filter((x) => x.file === file).map((x) =>
+      `<div class="diff-note xref"><b>Uses code another agent is changing.</b> ${esc(x.username)}'s change here calls ` +
+      `<code>${esc(symLabel(x))}</code>; ${esc(x.owner)} ${SYM_DONE[x.kind] || "is changing it in"} <code>${esc(x.definedIn)}</code>. ` +
+      `Git will merge both files; a mismatch would only show when the code runs.<pre>${esc(change(x))}</pre></div>`).join("") +
+    (latest.symbols || []).filter((x) => x.file === file).map((x) =>
+      `<div class="diff-note def"><b>${esc(x.username)} ${SYM_DID[x.kind] || "changes"} <code>${esc(symLabel(x))}</code>.</b> ` +
+      `Code in other files that calls it may need to follow.<pre>${esc(change(x))}</pre></div>`).join("");
+
+  $("diffBody").innerHTML = note + xNotes + touchers.map(({ d, c }) => `
     <div class="diff-col">
       <div class="diff-who">
         <span class="av" style="background:${colorOf(d.username)}">${esc(initials(d.username))}</span>

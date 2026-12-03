@@ -112,9 +112,56 @@ export function changedSymbols(file, patch) {
   return out;
 }
 
+// "login()" for a function, "Session" for a class or type: how people write it.
+export function symbolLabel(s) {
+  return /^\s*(export\s+)?(default\s+)?(abstract\s+)?(pub(\([^)]*\))?\s+)?(class|struct|interface|type|enum|trait)\b/.test(s.before || "")
+    ? s.name
+    : `${s.name}()`;
+}
+
 // Does this text use `name` as an identifier (a call, an attribute, an
 // import, a type), rather than as part of a longer word?
 export function mentions(text, name) {
   const esc = name.replace(/[$?!]/g, (c) => "\\" + c);
   return new RegExp(`(^|[^\\w$])${esc}(?![\\w$])`).test(text);
+}
+
+// Across agents: new code in one agent's diff that uses a definition another
+// agent removed, renamed or re-signed in a different file. This is what the
+// dashboard and the advisor show; the pre-edit hook (hooks/crossfile.js)
+// catches the same thing at the moment of the edit.
+//
+//   devs: [{ username, changes: [{ file, patch }] }]
+//   -> { symbols: [{ username, file, name, kind, before, after }],
+//        uses:    [{ username, file, name, owner, definedIn, kind, before, after }] }
+export function crossFile(devs = []) {
+  const symbols = [];
+  for (const d of devs) {
+    for (const c of d.changes || []) {
+      for (const s of changedSymbols(c.file, c.patch)) symbols.push({ ...s, username: d.username });
+    }
+  }
+  const uses = [];
+  if (!symbols.length) return { symbols, uses };
+  for (const d of devs) {
+    for (const c of d.changes || []) {
+      if (!c.patch) continue;
+      // Only what this agent added: its new code is what may be calling the old way.
+      const added = c.patch
+        .split("\n")
+        .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
+        .map((l) => l.slice(1))
+        .join("\n");
+      if (!added) continue;
+      for (const s of symbols) {
+        if (s.username === d.username || s.file === c.file) continue;
+        if (!mentions(added, s.name)) continue;
+        uses.push({
+          username: d.username, file: c.file, name: s.name,
+          owner: s.username, definedIn: s.file, kind: s.kind, before: s.before, after: s.after,
+        });
+      }
+    }
+  }
+  return { symbols, uses };
 }

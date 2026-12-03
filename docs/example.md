@@ -44,7 +44,9 @@ main checkout's connector skips `.claude/worktrees/`, so the agents' files are n
 counted twice.
 
 The dashboard shows the same picture. Red marks overlapping lines, amber the same file
-changed elsewhere, and each file lists which agent changed which lines:
+changed elsewhere, and each file lists which agent changed which lines. It also shows
+the break git cannot see (step 5): `sso` changes the signature of `login()`, and
+`ratelimit`'s change to `api.py` calls it.
 
 ![Dashboard](images/dashboard.png)
 

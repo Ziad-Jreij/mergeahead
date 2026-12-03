@@ -329,6 +329,15 @@ async function symbolsCase() {
   assert(one("a.ts", "@@ -1 +1 @@\n-export const priceOf = (item: Item) => {\n+export const priceOf = (item: Item, currency: string) => {") === "signature:priceOf", "TypeScript arrow functions");
   assert(one("a.go", "@@ -1 +1 @@\n-func (s *Store) FindUser(id int) (*User, error) {\n+func (s *Store) FindUser(ctx context.Context, id int) (*User, error) {") === "signature:FindUser", "Go methods");
   assert(one("a.rs", "@@ -1 +1 @@\n-pub fn parse_order(s: &str) -> Order {\n+pub fn parse_order(s: &str) -> Result<Order> {") === "signature:parse_order", "Rust functions");
+  const { crossFile } = await import("../server/symbols.js");
+  const sso = { username: "sso", changes: [{ file: "src/auth.py", patch: "@@ -7 +7 @@\n-def login(email, password):\n+def login(token):" }] };
+  const rl = { username: "ratelimit", changes: [{ file: "src/api.py", patch: "@@ -9 +9,2 @@\n-    user = login(e, p)\n+    try:\n+        user = login(e, p)" }] };
+  const onlyRemoved = { username: "docs", changes: [{ file: "src/old.py", patch: "@@ -3 +3 @@\n-    login(e, p)\n+    pass" }] };
+  const xf = crossFile([sso, rl, onlyRemoved]);
+  assert(xf.uses.length === 1 && xf.uses[0].username === "ratelimit" && xf.uses[0].owner === "sso" && xf.uses[0].definedIn === "src/auth.py",
+    "crossFile finds new code in another agent's file that uses a re-signed function (and not code that was only removed)");
+  assert(crossFile([sso, { username: "x", changes: [{ file: "src/auth.py", patch: "@@ -1 +1 @@\n+login(t)" }] }]).uses.length === 0, "a use in the same file is left to the overlap guard");
+  assert(crossFile([sso]).uses.length === 0 && crossFile([sso]).symbols.length === 1, "an agent's own change is never a cross-file use");
   assert(mentions("u = auth.login(token)", "login") && mentions("from .auth import login", "login") && !mentions("login_attempts = 0", "login") && !mentions("relogin()", "login"),
     "a name counts only as a whole identifier");
 }

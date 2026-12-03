@@ -196,6 +196,8 @@ The snapshot:
   devs: [{ devId, username, branch, worktree, online, lastSeen, changes: [...] }],
   trees: { "worktree-sso": ["sso"], ... },          // grouped by branch
   conflicts: [{ file, level: "hard" | "soft", between: [a, b], reason, horizon }],
+  symbols: [{ username, file, name, kind, before, after }],     // agent mode: definitions being removed, renamed, re-signed
+  crossfile: [{ username, file, name, owner, definedIn, ... }], // agent mode: new code elsewhere that uses one of them
   tasks: [{ id, title, file, between, severity, prompt, promptFor, status, owner, ... }],
   registry: [...],                                   // contract changes (team mode)
   chat: [{ id, username, text, ts }],                 // last 100

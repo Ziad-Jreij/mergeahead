@@ -10,6 +10,7 @@ import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { detectAll, detectAllSemantic } from "./conflicts.js";
 import { proposeTask, proposeAdvisories, taskKey, fallbackTask } from "./advisor.js";
+import { crossFile } from "./symbols.js";
 import { summary as aiSummary, banner as aiBanner } from "./aiStatus.js";
 import * as store from "./store.js";
 import { checkRequest, parseList, isLoopback } from "./access.js";
@@ -193,11 +194,17 @@ function snapshot(repoId) {
     (basesByBranch[d.branch] = basesByBranch[d.branch] || new Set()).add(d.base.sha);
   }
 
+  // Agent mode: definitions the agents are re-signing, and new code in other
+  // files that uses them (server/symbols.js). Git would merge those cleanly.
+  const xf = MODE === "agents" ? crossFile(devs.filter((d) => d.online !== false)) : { symbols: [], uses: [] };
+
   return {
     repoId,
     mode: MODE,
     devs,
     trees,
+    symbols: xf.symbols,
+    crossfile: xf.uses,
     sameTree: Object.keys(trees).length <= 1,
     health: {
       mixedRemotes: remotes.size > 1,
