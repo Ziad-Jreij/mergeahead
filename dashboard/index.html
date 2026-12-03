@@ -936,9 +936,15 @@ function render(state) {
         setClass(flag, "f-flag" + (f.level ? " " + f.level : ""));
         // In agent mode every collision surfaces "at merge" (separate
         // worktrees), so the horizon is only news in team mode.
+        // No collision with another agent, but the main branch moved under this
+        // file: that conflict is coming too, so it gets a badge of its own.
+        const moved = (state.drift || []).filter((x) => x.file === f.file);
+        const movedLevel = moved.some((x) => x.level === "hard") ? "hard" : moved.length ? "soft" : null;
         const flagText = f.level
-          ? LEVEL[f.level] + (!agents && HORIZON[f.horizon] ? ` · ${HORIZON[f.horizon]}` : "") : "";
+          ? LEVEL[f.level] + (!agents && HORIZON[f.horizon] ? ` · ${HORIZON[f.horizon]}` : "")
+          : movedLevel ? "Behind main" : "";
         setText(flag, flagText);
+        if (!f.level && movedLevel) setClass(flag, "f-flag " + movedLevel);
         const whoHtml = f.touchers.map((t) => {
           const ln = linesOf(t.change);
           return whoChip(t.username, ln ? `<span class="ln">${esc(ln)}</span>` : "");
@@ -1185,7 +1191,11 @@ function renderDiff(file) {
   const inFile = (latest.conflicts || []).filter((c) => c.file === file);
   const conflict = inFile.find((c) => c.level === "hard") || inFile[0];
   const level = conflict?.level;
-  const sub = (level ? `<span class="pill ${esc(level)}">${LEVEL[level] || esc(level)}</span>` : `<span class="pill">No collision</span>`) +
+  const drifted = (latest.drift || []).filter((x) => x.file === file);
+  const driftLevel = drifted.some((x) => x.level === "hard") ? "hard" : drifted.length ? "soft" : null;
+  const sub = (level ? `<span class="pill ${esc(level)}">${LEVEL[level] || esc(level)}</span>`
+      : driftLevel ? `<span class="pill ${driftLevel}">Behind main</span>`
+      : `<span class="pill">No collision</span>`) +
     touchers.map(({ d }) => whoChip(d.username)).join("");
   if ($("diffSub").innerHTML !== sub) $("diffSub").innerHTML = sub;
   const note = conflict

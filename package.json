@@ -1,17 +1,19 @@
 {
   "name": "mergeahead",
   "version": "0.1.0",
-  "description": "See collisions between your parallel coding agents before they're commits. A live, read-only radar for git worktrees.",
+  "description": "Catch overlapping edits and cross-file breaks between parallel coding agents before they commit. A live, read-only radar for git worktrees: Claude Code, Cursor, Codex and any MCP agent.",
   "keywords": [
     "claude-code",
+    "cursor",
+    "codex",
     "coding-agents",
     "ai-agents",
+    "parallel-agents",
     "git",
     "worktree",
     "merge-conflicts",
     "mcp",
-    "developer-tools",
-    "parallel-agents"
+    "developer-tools"
   ],
   "homepage": "https://github.com/Ziad-Jreij/mergeahead#readme",
   "bugs": {
@@ -38,11 +40,16 @@
     "README.md",
     "LICENSE",
     "scripts/demo-agents.sh",
+    "CHANGELOG.md",
     "!docs/images"
   ],
   "engines": {
     "node": ">=20"
   },
+  "os": [
+    "darwin",
+    "linux"
+  ],
   "scripts": {
     "test": "node test/e2e.js && node test/agent-mode.js && node test/edge-cases.js && node test/agents.js",
     "test:e2e": "node test/e2e.js",
@@ -61,7 +68,8 @@
     "prevented": "node scripts/prevented.mjs",
     "parallel": "node scripts/parallel-work.mjs",
     "test:edge": "node test/edge-cases.js",
-    "test:agent-integrations": "node test/agents.js"
+    "test:agent-integrations": "node test/agents.js",
+    "prepublishOnly": "npm test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",

@@ -1,0 +1,60 @@
+# Changelog
+
+## 0.1.0
+
+The first public release. Merge Ahead watches every git worktree of a repository and
+tells your coding agents, before they edit, when another agent is changing the same
+code.
+
+### What it catches
+
+- **Overlapping edits.** An agent about to edit lines another agent has changed is
+  shown their diff, and your editor asks you before the edit goes ahead. The same file
+  changed elsewhere is a note for the agent, once per session. What counts as a
+  conflict follows git's own merge rules, checked against `git merge-file` on 395
+  pairs of edits.
+- **Breaks git cannot see.** When an agent writes a call to a function, or uses a
+  field, that another agent is renaming, removing or re-signing in a different file,
+  it is shown the definition before and after. Git would merge both files cleanly and
+  the code would fail when it runs. Works from the diffs in Python, JavaScript,
+  TypeScript, Go, Rust, Ruby, Java, Kotlin and C#.
+- **Committed but not merged.** An agent that commits as it goes stays visible until
+  its branch is merged into the main checkout, including after a squash merge.
+- **The main branch moving.** After you merge one agent's work, any other agent still
+  changing the same code is told before its next edit there, and is offered a prompt
+  to rebase while the conflict is small.
+
+### What you get
+
+- `ahead up`: watches every worktree, picks up new ones, prints collisions as they
+  appear, and serves a live dashboard (light and dark, keyboard friendly) with each
+  agent's changes, the exact lines, side-by-side diffs and a ready-to-paste prompt for
+  the agent that should adapt.
+- `ahead status [--json]`: the same picture once, without anything running; exits 1
+  when something will conflict, for scripts and CI.
+- `ahead init` for Claude Code, `ahead init --agent cursor`, `ahead init --agent codex`:
+  hooks and the MCP server, installed into each agent's own configuration with a
+  backup, and removed exactly with `--remove`.
+- An MCP server (`check_files`, `whos_editing`, `current_conflicts`) for any agent
+  that speaks MCP: Copilot, Windsurf, Gemini CLI and others.
+- `ahead demo`, `ahead doctor`, `ahead debug on|off`.
+
+### Boundaries
+
+- Read-only: Merge Ahead never edits a file, never runs a git command that writes,
+  and never blocks an edit. The strongest thing it does is ask you.
+- Local by default: the server listens on 127.0.0.1 and refuses other web origins.
+  Nothing leaves your machine unless you set `ANTHROPIC_API_KEY`, which is optional.
+- Secrets stay out of shared diffs: private paths share line ranges only, and known
+  token formats are masked.
+
+### Known limits
+
+- macOS and Linux. On Windows, use WSL.
+- Cursor's hook input is less documented than Claude Code's. If your Cursor version
+  sends something the adapter does not read, `ahead debug on` records it; please open
+  an issue with one line of it.
+- Cursor may not yet enforce a hook's "ask" in every version. Where it does not, the
+  edit goes ahead and both the agent and you are told why.
+- The cross-file check matches definitions by name, so two different functions with
+  the same name in different modules can produce a note that does not apply.

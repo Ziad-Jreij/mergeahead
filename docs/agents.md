@@ -89,8 +89,8 @@ the project when the agent starts MCP servers somewhere else:
   "servers": {
     "merge-ahead": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/path/to/mergeahead/bin/ahead.js", "mcp", "--cwd", "${workspaceFolder}"]
+      "command": "ahead",
+      "args": ["mcp", "--cwd", "${workspaceFolder}"]
     }
   }
 }
@@ -103,15 +103,16 @@ the project when the agent starts MCP servers somewhere else:
 {
   "mcpServers": {
     "merge-ahead": {
-      "command": "node",
-      "args": ["/path/to/mergeahead/bin/ahead.js", "mcp", "--cwd", "/path/to/your/project"]
+      "command": "ahead",
+      "args": ["mcp", "--cwd", "/path/to/your/project"]
     }
   }
 }
 ```
 
-**Anything else:** `node /path/to/mergeahead/bin/ahead.js mcp [--cwd <project>]` over
-stdio.
+**Anything else:** `ahead mcp [--cwd <project>]` over stdio (with `ahead` installed by
+`npm install -g mergeahead`; if your client does not see your PATH, use the full path
+that `which ahead` prints).
 
 Then tell the agent to use it, in the repository's `AGENTS.md` or the agent's own
 instructions:

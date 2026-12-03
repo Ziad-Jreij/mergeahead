@@ -12,7 +12,7 @@
   <img alt="Node 20+" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg">
 </p>
 
-![Three agents in separate worktrees. Two of them edit login() and Merge Ahead marks the overlap before either commits.](docs/images/demo.gif)
+![Three agents in separate worktrees. Two edit login() and the overlap is marked before either commits; one calls login() from another file and is warned; after one branch is merged, the other is shown to be behind main.](docs/images/demo.gif)
 
 ## Why
 
@@ -54,8 +54,8 @@ the two edits would conflict, it asks you first.
 You need Node 20 or later and git, on Linux or macOS (on Windows, use WSL).
 
 ```bash
-npm install -g github:Ziad-Jreij/mergeahead
-ahead demo        # optional: see it on a sample project first
+npx mergeahead demo           # try it on a sample project, nothing installed
+npm install -g mergeahead     # then install it
 ```
 
 Then, once, connect your coding agent:
