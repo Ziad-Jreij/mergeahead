@@ -28,7 +28,9 @@ asks you when the edit would overlap their lines.
   a short note with their diff. The edit overlaps their lines → the editor asks *you*
   (Claude Code; in Cursor, where the editor supports asking).
 - **Briefing at session start.** A new agent starts knowing what the others are changing.
-- **Live dashboard and terminal feed.** Who is touching what, and every collision as it appears.
+- **Live dashboard and terminal feed.** Which agent is changing which lines, every collision
+  as it appears, and a ready-to-paste prompt for the agent that should adapt. Light and
+  dark theme, usable from the keyboard.
 - **An MCP tool** (`check_files`) so an agent can check its whole plan up front.
 
 Merge Ahead never edits a file, never runs a git command that writes, and never drives an

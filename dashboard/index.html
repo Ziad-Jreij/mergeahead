@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Merge Ahead</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d4ed8' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21V4'/%3E%3Cpath d='M5.5 7.5 9 4l3.5 3.5'/%3E%3Cpath d='M17 21v-2.5c0-4-8-4.5-8-9.5'/%3E%3C/svg%3E" />
 <script src="/socket.io/socket.io.js"></script>
 <style>
   :root {
@@ -11,6 +12,8 @@
     --bg: #ffffff;
     --bg-2: #fafafa;          /* dock, panels */
     --bg-3: #f4f5f7;          /* code blocks, wells */
+    --surface: #ffffff;       /* cards, header, side panels */
+    --on-strong: #ffffff;     /* text on --text-coloured buttons */
 
     --text:   #0f1419;        /* 18.5:1  primary */
     --text-2: #4b5563;        /*  7.6:1  secondary */
@@ -29,6 +32,13 @@
     /* Green is reserved. It means "live" (connection) and "added" (diff) —
        never "a file is being edited", which is not a success state. */
     --green: #15803d;  --green-bg: #f0fdf4;
+    --warn-bg: #fef3c7; --warn-text: #78350f; --warn-br: #fcd34d;   /* AI layer notice */
+    --err-bg:  #fee2e2; --err-text:  #7f1d1d; --err-br:  #fca5a5;   /* connection notice */
+    --scrim: rgba(15,20,28,.13);
+    /* Solid fills behind white text (badges, avatars, the chat button): the
+       same in both themes, so white text keeps its contrast in dark mode too. */
+    --fill-blue: #1d4ed8; --fill-blue-hi: #2563eb; --fill-red: #c62828; --fill-slate: #475569;
+    color-scheme: light;
 
     /* ---- type: 6 steps, no half-pixels ---- */
     --t-micro: 11px;   /* uppercase labels, badges */
@@ -62,6 +72,24 @@
                "Liberation Serif", "DejaVu Serif", serif;
     --mono: ui-monospace, SFMono-Regular, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
   }
+  /* Dark theme: the same tokens, following the system setting. Every status
+     colour keeps its meaning and stays readable on the dark surfaces. */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --bg-2: #11161d; --bg-3: #161b22; --surface: #161b22; --on-strong: #0d1117;
+      --text: #e6edf3; --text-2: #b6bfc9; --text-3: #8d96a0; --line: #272e38; --line-2: #3a424e;
+      --slate: #8d96a0; --slate-bg: #161b22; --slate-br: #39414c;
+      --amber: #e8a54f; --amber-bg: #2a2113; --amber-br: #5e4518;
+      --red:   #f47676; --red-bg:   #2c1618; --red-br:   #70302f;
+      --blue:  #79adff; --blue-bg:  #152341; --blue-br:  #2d4775; --blue-hi: #93bdff;
+      --green: #56c876; --green-bg: #13271b;
+      --warn-bg: #2a2113; --warn-text: #f1cc8c; --warn-br: #5e4518;
+      --err-bg:  #2c1618; --err-text:  #ffb7b7; --err-br:  #70302f;
+      --sh-1: 0 1px 2px rgba(0,0,0,.4); --sh-2: 0 4px 16px rgba(0,0,0,.45); --sh-3: -8px 0 28px rgba(0,0,0,.5);
+      --scrim: rgba(0,0,0,.45);
+      color-scheme: dark;
+    }
+  }
   * { box-sizing: border-box; }
 
   /* Keyboard users could not previously see where they were — there was not a
@@ -74,11 +102,14 @@
   :focus:not(:focus-visible) { outline: none; }
 
   /* Five entry/attention animations ran regardless of user preference. */
+  /* No transitions at all, rather than very short ones: a 0.01 ms transition
+     on every property of every element still animated inherited ones, which
+     left an opened panel's contents hidden (and unfocusable) for an instant. */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: .01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: .01ms !important;
+      transition: none !important;
       scroll-behavior: auto !important;
     }
   }
@@ -94,14 +125,15 @@
   /* ---------------- header ---------------- */
   header {
     display: flex; align-items: center; gap: var(--s3);
-    padding: var(--s3) var(--s5); border-bottom: 1px solid var(--line); background: #fff; z-index: 30;
+    padding: var(--s3) var(--s5); border-bottom: 1px solid var(--line); background: var(--surface); z-index: 30;
   }
-  /* The product name gets its own face — a serif, so it reads as a NAME and not
-     as another piece of UI chrome. Nothing else on the page uses this family. */
+  /* The mark: a lane merging into the one ahead, as on the road sign. */
   .brand {
-    font-family: var(--display); font-size: 19px; font-weight: var(--w-bold);
-    letter-spacing: -.015em; color: var(--text); line-height: 1;
+    display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+    font-size: 15px; font-weight: var(--w-bold); letter-spacing: -.01em;
+    color: var(--text); line-height: 1;
   }
+  .brand svg { width: 22px; height: 22px; color: var(--blue); flex-shrink: 0; }
   .rule { width: 1px; height: 20px; background: var(--line); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); animation: pulse 2.4s infinite; }
   .dot.off { background: var(--red); animation: none; }
@@ -118,7 +150,9 @@
   .branch::before { content: "⑂ "; color: var(--text-3); }
   .warn { color: var(--amber); background: var(--amber-bg); border: 1px solid var(--amber-br);
           border-radius: var(--r-full); padding: 4px 11px; font-size: var(--t-sm); }
-  .spread { color: var(--text-3); font-size: var(--t-sm); cursor: default; }
+  .spread { color: var(--text-3); font-size: var(--t-sm); cursor: default; white-space: nowrap; }
+  .spread .hard { color: var(--red); font-weight: var(--w-bold); }
+  .spread .soft { color: var(--amber); font-weight: var(--w-bold); }
   .spacer { margin-left: auto; }
   .me-chip {
     display: inline-flex; align-items: center; gap: var(--s2);
@@ -128,12 +162,12 @@
   .me-chip .av { width: 22px; height: 22px; border-radius: var(--r-full); font-size: var(--t-micro); }
   .me-chip b { font-weight: var(--w-medium); }
   .icon-btn {
-    border: 1px solid var(--line); background: #fff; border-radius: var(--r-md);
+    border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-md);
     padding: 6px 12px; font: inherit; font-size: var(--t-sm); cursor: pointer; position: relative;
   }
   .icon-btn:hover { border-color: var(--text-3); }
   .badge {
-    position: absolute; top: -6px; right: -6px; background: var(--blue); color: #fff;
+    position: absolute; top: -6px; right: -6px; background: var(--fill-blue); color: #fff;
     border-radius: var(--r-full); font-size: var(--t-micro); font-weight: var(--w-bold); padding: 1px 6px;
   }
   .badge.hide { display: none; }
@@ -154,9 +188,9 @@
   #people, #files { position: relative; z-index: 2; display: flex; flex-direction: column; gap: var(--s3); }
 
   .node-person {
-    display: flex; align-items: center; gap: 10px; background: #fff;
+    display: flex; align-items: center; gap: 10px; background: var(--surface);
     border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s3) var(--s4);
-    box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 5px 14px rgba(0,0,0,.045);
+    box-shadow: var(--sh-1);
     animation: pop .32s cubic-bezier(.2,.9,.3,1.3) both; cursor: default;
     transition: border-color .18s, box-shadow .18s, opacity .18s;
   }
@@ -165,13 +199,13 @@
   .node-person.dim { opacity: .25; }
   @keyframes pop { from { opacity: 0; transform: scale(.94) translateY(5px); } to { opacity: 1; transform: none; } }
   .av { width: 28px; height: 28px; border-radius: var(--r-md); display: grid; place-items: center;
-        font-size: var(--t-sm); font-weight: var(--w-bold); color: #fff; background: var(--blue); flex-shrink: 0; }
+        font-size: var(--t-sm); font-weight: var(--w-bold); color: #fff; background: var(--fill-blue); flex-shrink: 0; }
   .p-name { font-weight: var(--w-bold); letter-spacing: -.1px; }
   .p-sub { font-size: var(--t-micro); color: var(--text-3); font-family: var(--mono); }
   .p-count { margin-left: auto; font-size: var(--t-micro); color: var(--text-3); white-space: nowrap; }
 
   .node-file {
-    background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--slate-br);
+    background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--slate-br);
     border-radius: var(--r-md); padding: var(--s3); cursor: pointer;
     animation: pop .32s cubic-bezier(.2,.9,.3,1.3) both;
     transition: border-color .18s, background .18s, opacity .18s, transform .12s;
@@ -191,8 +225,23 @@
   .f-flag { margin-left: auto; font-size: var(--t-micro); font-weight: var(--w-bold); white-space: nowrap; }
   .f-flag.hard { color: var(--red); }
   .f-flag.soft { color: var(--amber); }
-  .f-who { font-size: var(--t-micro); color: var(--text-2); margin-top: 3px; }
-  .f-hint { font-size: var(--t-micro); color: var(--text-3); margin-top: 2px; }
+  .f-who { font-size: var(--t-micro); color: var(--text-2); margin-top: 6px;
+           display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  /* One colour per agent, the same on every surface (see colorOf). */
+  .who { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .who i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .who .ln { color: var(--text-3); font-family: var(--mono); }
+  .f-flag.hard, .f-flag.soft { padding: 1px 9px; border-radius: var(--r-full); border: 1px solid; }
+  .f-flag.hard { background: var(--surface); border-color: var(--red-br); }
+  .f-flag.soft { background: var(--surface); border-color: var(--amber-br); }
+  /* The affordance appears where the pointer or keyboard focus is, instead of
+     "click to see the diff" printed on every card. */
+  .node-file { position: relative; }
+  .node-file::after {
+    content: "View diff →"; position: absolute; right: var(--s3); bottom: 9px;
+    font-size: var(--t-micro); color: var(--text-3); opacity: 0; transition: opacity .15s;
+  }
+  .node-file:hover::after, .node-file:focus-visible::after { opacity: 1; }
 
   .empty { color: var(--text-3); font-size: var(--t-md); line-height: 1.7; padding: 8px 2px; }
   .empty code { font-family: var(--mono); font-size: var(--t-sm); background: var(--bg-2);
@@ -201,10 +250,12 @@
   /* ---------------- advisor dock ---------------- */
   #dock {
     background: var(--bg-2); flex-shrink: 0;
-    height: 320px; min-height: 42px; display: flex; flex-direction: column;
+    height: clamp(150px, 34vh, 300px); min-height: 42px; display: flex; flex-direction: column;
     margin: 0 var(--s3) var(--s3); border: 1px solid var(--line);
     border-radius: var(--r-lg); box-shadow: var(--sh-2); overflow: hidden;
   }
+  /* Nothing to recommend and never resized: just the header and one line. */
+  #dock.quiet { height: auto !important; }
   #dock.collapsed { height: 42px !important; }
   #dock.dragging { transition: none; user-select: none; }
   .dock-grip {
@@ -220,23 +271,23 @@
   .dock-head { display: flex; align-items: center; gap: 10px; padding: var(--s3) var(--s5);
                font-size: var(--t-sm); color: var(--text-2); cursor: pointer; user-select: none; }
   .dock-head b { color: var(--text); font-size: var(--t-md); }
-  .count { background: var(--red); color: #fff; border-radius: var(--r-full); padding: 1px 8px;
+  .count { background: var(--fill-red); color: #fff; border-radius: var(--r-full); padding: 1px 8px;
            font-size: var(--t-micro); font-weight: var(--w-bold); }
-  .count.zero { background: var(--slate); }
+  .count.zero { background: var(--fill-slate); }
   .filters { display: inline-flex; gap: var(--s1); margin-left: var(--s3); }
   .fchip {
     font: inherit; font-size: var(--t-micro); font-weight: var(--w-medium);
-    border: 1px solid var(--line); background: #fff; color: var(--text-2);
+    border: 1px solid var(--line); background: var(--surface); color: var(--text-2);
     border-radius: var(--r-full); padding: 3px 10px; cursor: pointer;
   }
   .fchip:hover { border-color: var(--line-2); }
-  .fchip.on { background: var(--text); color: #fff; border-color: var(--text); }
+  .fchip.on { background: var(--text); color: var(--on-strong); border-color: var(--text); }
   .caret { margin-left: auto; color: var(--text-3); transition: transform .2s; }
   #dock.collapsed .caret { transform: rotate(180deg); }
   #dock.collapsed #recs { display: none; }
   #recs { overflow-y: auto; padding: 0 22px 16px; display: flex; flex-direction: column; gap: 9px; }
   .rec { border: 1px solid var(--line); border-left: 3px solid var(--red); border-radius: var(--r-md);
-         background: #fff; padding: var(--s3) var(--s4); }
+         background: var(--surface); padding: var(--s3) var(--s4); }
   .rec.soft { border-left-color: var(--amber); }
   .rec-top { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .sev { font-size: var(--t-micro); font-weight: var(--w-bold); text-transform: uppercase; letter-spacing: .6px;
@@ -250,24 +301,32 @@
   .acts { display: flex; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
   button.act { font: inherit; font-size: var(--t-sm); font-weight: var(--w-medium); border-radius: var(--r-md);
                padding: 6px 13px; cursor: pointer; border: 1px solid var(--line);
-               background: #fff; color: var(--text); }
+               background: var(--surface); color: var(--text); }
   button.act:hover { border-color: var(--text-3); }
-  button.act.primary { background: var(--text); color: #fff; border-color: var(--text); }
+  button.act.primary { background: var(--text); color: var(--on-strong); border-color: var(--text); }
   .prompt { display: none; white-space: pre-wrap; word-break: break-word; background: var(--bg-2);
             border: 1px solid var(--line); border-radius: var(--r-md); padding: 11px 13px; margin-top: 9px;
-            font-family: var(--mono); font-size: var(--t-sm); line-height: 1.6; color: #374151;
+            font-family: var(--mono); font-size: var(--t-sm); line-height: 1.6; color: var(--text-2);
             max-height: 220px; overflow-y: auto; }
   .prompt.open { display: block; }
   .none { color: var(--text-3); font-size: var(--t-sm); font-style: italic; padding: 2px 0 8px; }
 
   /* ---------------- side panels (diff + chat) ---------------- */
   .panel {
-    position: fixed; top: 0; right: 0; height: 100%; background: #fff;
-    border-left: 1px solid var(--line); box-shadow: -8px 0 26px rgba(0,0,0,.07);
+    position: fixed; top: 0; right: 0; height: 100%; background: var(--surface);
+    border-left: 1px solid var(--line); box-shadow: var(--sh-3);
     z-index: 60; display: flex; flex-direction: column;
     transform: translateX(100%); transition: transform .22s cubic-bezier(.3,.8,.3,1);
   }
   .panel.open { transform: none; }
+  /* Closed panels sit just off screen: without this they still cast their
+     shadow onto the page edge and can be reached with Tab. */
+  .panel:not(.open) { visibility: hidden; box-shadow: none;
+                      transition: transform .22s cubic-bezier(.3,.8,.3,1), visibility 0s .22s; }
+  /* Visible the moment it opens, so focus can move into it: visibility is not
+     animated on the way in (even a 0.01 ms reduced-motion transition would
+     leave it hidden for that instant); hidden only once the closing slide ends. */
+  .panel.open { visibility: visible; transition: transform .22s cubic-bezier(.3,.8,.3,1); }
   #diffPanel { width: min(880px, 78vw); }
   #chatPanel { width: 340px; }
   .panel-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px;
@@ -291,9 +350,26 @@
   pre.diff .add { color: var(--green); background: var(--green-bg); display: block; }
   pre.diff .del { color: var(--red);   background: var(--red-bg);   display: block; }
   pre.diff .hh  { color: var(--blue); display: block; }
-  pre.diff .ctx { color: #4b5563; display: block; }
+  pre.diff .ctx { color: var(--text-2); display: block; }
   .diff-note { font-size: var(--t-sm); color: var(--text-2); background: var(--amber-bg);
                border: 1px solid var(--amber-br); border-radius: var(--r-md); padding: 10px 12px; margin-bottom: 16px; }
+  .diff-note.hard { background: var(--red-bg); border-color: var(--red-br); }
+  .diff-note b { color: var(--text); }
+  /* Line numbers: the new file's for added and unchanged lines, the old file's
+     for removed ones, as in any code review tool. */
+  pre.diff { padding: 8px 0; }
+  pre.diff .row { display: grid; grid-template-columns: 3.6em minmax(0, 1fr); padding-right: 13px; }
+  pre.diff .ln { color: var(--text-3); text-align: right; padding-right: 12px; user-select: none; opacity: .8; }
+  pre.diff .hh { margin-top: 4px; }
+  pre.diff .hh:first-child { margin-top: 0; }
+  .ph { min-width: 0; }
+  .ph .t.mono { font-family: var(--mono); font-size: var(--t-base); }
+  .ph .s { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 6px;
+           font-family: var(--sans); font-size: var(--t-sm); color: var(--text-2); }
+  .pill { font-size: var(--t-micro); font-weight: var(--w-bold); padding: 2px 9px; border-radius: var(--r-full);
+          border: 1px solid var(--line); color: var(--text-2); }
+  .pill.hard { color: var(--red); background: var(--red-bg); border-color: var(--red-br); }
+  .pill.soft { color: var(--amber); background: var(--amber-bg); border-color: var(--amber-br); }
 
   #log { flex: 1; overflow-y: auto; padding: var(--s4); display: flex; flex-direction: column; gap: 9px; }
   .msg { font-size: var(--t-md); line-height: 1.5; }
@@ -303,10 +379,10 @@
   .chat-foot { border-top: 1px solid var(--line); padding: 12px 14px; }
   input {
     width: 100%; border: 1px solid var(--line); border-radius: var(--r-full);
-    padding: 9px 15px; font: inherit; font-size: var(--t-md); background: #fff;
+    padding: 9px 15px; font: inherit; font-size: var(--t-md); background: var(--surface); color: var(--text);
   }
   input:focus { outline: none; border-color: var(--blue); }
-  .scrim { position: fixed; inset: 0; background: rgba(15,20,28,.13); z-index: 50;
+  .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 50;
            opacity: 0; pointer-events: none; transition: opacity .22s; }
   .scrim.on { opacity: 1; pointer-events: auto; }
 
@@ -316,7 +392,7 @@
   .faded { opacity: .18 !important; }
   .focus-hint {
     position: absolute; left: 34px; bottom: 12px; z-index: 5;
-    font-size: var(--t-sm); color: var(--text-2); background: #fff;
+    font-size: var(--t-sm); color: var(--text-2); background: var(--surface);
     border: 1px solid var(--line); border-radius: var(--r-full); padding: 5px 12px;
     display: none;
   }
@@ -345,14 +421,14 @@
     position: fixed; right: 22px; z-index: 55;
     bottom: calc(var(--dock-h, 60px) + var(--s3) + 12px);
     width: 54px; height: 54px; border-radius: 50%; border: none; cursor: pointer;
-    background: var(--blue); color: #fff; font-size: var(--t-xl); line-height: 1;
+    background: var(--fill-blue); color: #fff; font-size: var(--t-xl); line-height: 1;
     box-shadow: 0 4px 14px rgba(29,78,216,.34); transition: transform .15s, background .15s, bottom .12s;
   }
-  #fab:hover { transform: scale(1.06); background: var(--blue-hi); }
+  #fab:hover { transform: scale(1.06); background: var(--fill-blue-hi); }
   #fab .fab-badge {
-    position: absolute; top: -3px; right: -3px; background: var(--red); color: #fff;
+    position: absolute; top: -3px; right: -3px; background: var(--fill-red); color: #fff;
     border-radius: var(--r-full); font-size: var(--t-micro); font-weight: var(--w-bold); padding: 2px 7px;
-    border: 2px solid #fff;
+    border: 2px solid var(--surface);
   }
   #fab .fab-badge.hide { display: none; }
   #fab.ring { animation: ring .6s ease 2; }
@@ -366,9 +442,9 @@
   padding: 7px 14px;
   font-size: 12px;
   line-height: 1.45;
-  background: #fef3c7;
-  color: #78350f;
-  border-bottom: 1px solid #fcd34d;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-bottom: 1px solid var(--warn-br);
 }
 #aiNotice.show { display: block; }
 #aiNotice b { font-weight: 600; }
@@ -379,12 +455,18 @@
   padding: 7px 14px;
   font-size: 12px;
   line-height: 1.45;
-  background: #fee2e2;
-  color: #7f1d1d;
-  border-bottom: 1px solid #fca5a5;
+  background: var(--err-bg);
+  color: var(--err-text);
+  border-bottom: 1px solid var(--err-br);
 }
 #connNotice.show { display: block; }
 body.stale #graphWrap, body.stale #dock { opacity: .5; }
+/* Agent mode is one person supervising agents: team chat has nobody to talk
+   to, so it is not shown. Team mode keeps the button clear of the file cards. */
+body.agents #fab, body.agents #chatPanel { display: none; }
+body.team #graph { padding-right: 92px; }
+.chip-repo { white-space: nowrap; overflow: hidden; }
+.chip-repo b { overflow: hidden; text-overflow: ellipsis; }
 .empty a { color: var(--blue); }
 
 /* Narrow windows: the header wraps instead of pushing the page sideways, and the
@@ -395,7 +477,12 @@ header { flex-wrap: wrap; row-gap: var(--s2); }
 .chip-repo .branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) {
   #graph { grid-template-columns: minmax(0, 1fr); row-gap: var(--s5); padding: var(--s4); }
+  body.team #graph { padding-right: var(--s4); }
   #wires { display: none; }
+  #dock { height: clamp(120px, 38vh, 300px); }
+  .filters { margin-left: 0; }
+  .dock-head { flex-wrap: wrap; row-gap: 6px; padding: var(--s3) var(--s4); }
+  .spacer { display: none; }
 }
 </style>
 </head>
@@ -406,7 +493,8 @@ header { flex-wrap: wrap; row-gap: var(--s2); }
 
 <header>
   <span class="dot" id="dot"></span>
-  <span class="brand">mergeahead</span>
+  <span class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21V4"/><path d="M5.5 7.5 9 4l3.5 3.5"/><path d="M17 21v-2.5c0-4-8-4.5-8-9.5"/></svg>Merge Ahead</span>
   <span class="rule"></span>
   <span class="chip-repo" id="repoChip">
     <b id="repo">…</b><span class="branch" id="branch">—</span>
@@ -414,7 +502,7 @@ header { flex-wrap: wrap; row-gap: var(--s2); }
   <span class="spread" id="spread"></span>
   <span class="warn" id="warn" style="display:none"></span>
   <span class="spacer"></span>
-  <span class="me-chip" title="This is you"><span class="av" id="meAv"></span><b id="me">…</b></span>
+  <span class="me-chip" id="meChip" title="This is you"><span class="av" id="meAv"></span><b id="me">…</b></span>
 </header>
 
 <button id="fab" title="Alignment chat" aria-label="Open alignment chat">💬<span class="fab-badge hide" id="fabBadge">0</span></button>
@@ -456,7 +544,7 @@ header { flex-wrap: wrap; row-gap: var(--s2); }
 
 <aside class="panel" id="diffPanel">
   <div class="panel-head">
-    <span><span class="t">Diff</span><br><span class="s" id="diffFile"></span></span>
+    <div class="ph"><div class="t mono" id="diffFile"></div><div class="s" id="diffSub"></div></div>
     <button class="x" data-close="diffPanel" aria-label="Close diff panel">×</button>
   </div>
   <div class="panel-body" id="diffBody"></div>
@@ -464,11 +552,11 @@ header { flex-wrap: wrap; row-gap: var(--s2); }
 
 <aside class="panel" id="chatPanel">
   <div class="panel-head">
-    <span class="t">Alignment</span>
+    <span class="t">Team chat</span>
     <button class="x" data-close="chatPanel" aria-label="Close chat panel">×</button>
   </div>
   <div id="log"></div>
-  <div class="chat-foot"><input id="msg" placeholder="message the team…" /></div>
+  <div class="chat-foot"><input id="msg" placeholder="Message the team…" aria-label="Message the team" /></div>
 </aside>
 
 <script>
@@ -515,6 +603,35 @@ function ago(ts) {
   return Math.floor(s / 3600) + "h ago";
 }
 
+// One colour per agent, the same wherever that agent appears (avatar, file
+// cards, advisor, diff), so a name can be followed across the page by colour
+// alone. Handed out in the order agents joined, so the first several are
+// always distinct (hashing names gave two agents near-identical greens). No
+// red, amber or green: those already mean overlap, shared file and added.
+// Each carries white text at WCAG AA, in light and dark themes.
+const PALETTE = ["#1d4ed8", "#7c3aed", "#be185d", "#0f766e", "#475569", "#a21caf", "#0369a1", "#4d7c0f"];
+const colors = new Map();
+function colorOf(name) {
+  const k = String(name);
+  if (!colors.has(k)) colors.set(k, PALETTE[colors.size % PALETTE.length]);
+  return colors.get(k);
+}
+// Where in the file an agent's change is, in its own lines: "L7–9".
+function linesOf(change) {
+  if (change.binary) return "binary";
+  const hs = (change.hunks || []).filter((h) => Number.isFinite(h.start) && Number.isFinite(h.end));
+  if (!hs.length) return change.untracked ? "new file" : "";
+  const a = Math.min(...hs.map((h) => h.start));
+  const b = Math.max(...hs.map((h) => h.end));
+  return a === b ? `L${a}` : `L${a}–${b}`;
+}
+const whoChip = (name, extra = "") =>
+  `<span class="who"><i style="background:${colorOf(name)}"></i>${esc(name)}${extra}</span>`;
+// Plain words for the two levels. "Hard"/"soft" are this codebase's terms, not
+// the reader's.
+const LEVEL = { hard: "Overlapping lines", soft: "Same file" };
+const HORIZON = { now: "on push", later: "at merge", unsure: "approximate" };
+
 let latest = null;          // last snapshot
 let openDiffFile = null;    // file whose diff panel is open
 let seenChat = 0;           // for the unread badge
@@ -523,6 +640,8 @@ let lastUnread = 0;         // to detect a *new* message vs a re-render
 let dockFilter = "all";     // all | mine | conflict | advice
 
 $("meAv").textContent = initials(me);
+// Nobody named: a plain viewer. Don't show a "viewer" identity chip.
+if (!params.get("me")) $("meChip").style.display = "none";
 
 function connNotice(msg) {
   const n = $("connNotice");
@@ -621,6 +740,9 @@ function viewModel(state) {
 /* ---------------- render ---------------- */
 function render(state) {
   latest = state;
+  // Colours in join order (the server lists participants that way).
+  state.devs.forEach((d) => colorOf(d.username));
+  if (params.get("me")) $("meAv").style.background = colorOf(me);
 
   // The agent in focus left (its worktree was removed): release the focus, or
   // every remaining card stays faded with nothing to explain why.
@@ -647,8 +769,22 @@ function render(state) {
     ? `${remotes[0]}\nMerge Ahead room: ${repoId}`
     : `Merge Ahead room: ${repoId}\n(no git remote reported yet)`;
 
+  const agents = state.mode === "agents";
+  document.body.classList.toggle("agents", agents);
+  document.body.classList.toggle("team", !agents);
+  const fileRows = viewModel(state);
+  const nHard = fileRows.filter((f) => f.level === "hard").length;
+  const nSoft = fileRows.filter((f) => f.level === "soft").length;
+  // The tab says when something needs you, even from another window.
+  document.title = `${nHard ? `(${nHard}) ` : ""}${name || repoId} · Merge Ahead`;
+
   const branches = Object.keys(state.trees || {});
   setText($("branch"), branches.length ? branches.join(" · ") : "—");
+  // Every agent has its own branch, and the agent cards show it: in the header
+  // the list only grows with the number of agents.
+  $("branch").style.display = agents ? "none" : "";
+  const mineChip = document.querySelector('.fchip[data-f="mine"]');
+  if (mineChip) mineChip.style.display = agents ? "none" : "";
   // Branch spread is stated neutrally in the repo chip above — different
   // branches are normal. The header warning is reserved for states that are
   // actually wrong: someone hasn't pulled, or this room has two repos in it.
@@ -668,19 +804,22 @@ function render(state) {
   const nBranch = branches.length;
   // Agent mode (`ahead up`): every participant is a coding agent in its own
   // worktree, and every one is on its own branch by design - say agents, and
-  // don't count branches as if that were news.
-  const agents = state.mode === "agents";
+  // don't count branches as if that were news. Then the one number that
+  // matters: how many files collide.
   const n = state.devs.length;
   setText($("peopleLabel"), agents ? "Agents" : "People");
-  setText(spread, agents
-    ? `${n} ${n === 1 ? "agent" : "agents"} · one worktree each`
+  const who = agents
+    ? `${n} ${n === 1 ? "agent" : "agents"}`
     : nBranch > 1
     ? `${n} people · ${nBranch} branches`
-    : `${n} ${n === 1 ? "person" : "people"}`);
+    : `${n} ${n === 1 ? "person" : "people"}`;
+  const summary = who +
+    (nHard ? ` · <span class="hard">${nHard} overlapping</span>` : "") +
+    (nSoft ? ` · <span class="soft">${nSoft} shared</span>` : "") +
+    (n > 1 && !nHard && !nSoft ? " · no collisions" : "");
+  if (spread.innerHTML !== summary) spread.innerHTML = summary;
   spread.title = Object.entries(state.trees || {})
     .map(([b, who]) => `${b}: ${who.join(", ")}`).join("\n");
-
-  const fileRows = viewModel(state);
 
   // ---- people column ----
   const peopleEl = $("people");
@@ -704,9 +843,14 @@ function render(state) {
     reconcile(peopleEl, state.devs, (d) => d.devId,
       () => {
         const el = document.createElement("div");
+        el.tabIndex = 0;
+        el.setAttribute("role", "button");
         el.innerHTML = `<span class="av"></span><span><span class="p-name"></span>
           <div class="p-sub"></div></span><span class="p-count"></span>`;
         el.addEventListener("click", () => toggleFocus(el.dataset.key));
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleFocus(el.dataset.key); }
+        });
         return el;
       },
       (el, d) => {
@@ -715,6 +859,9 @@ function render(state) {
                      (focusDev === d.devId ? " focused" : "") +
                      (focusDev && focusDev !== d.devId ? " faded" : ""));
         setText(el.querySelector(".av"), initials(d.username));
+        el.querySelector(".av").style.background = colorOf(d.username);
+        el.setAttribute("aria-pressed", String(focusDev === d.devId));
+        el.title = focusDev === d.devId ? "Show everyone" : `Show only ${d.username}'s changes`;
         setText(el.querySelector(".p-name"), d.username + (d.username === me ? " (you)" : ""));
         setText(el.querySelector(".p-sub"),
           (d.branch || "detached") + (d.online === false ? " · offline" : ""));
@@ -736,9 +883,14 @@ function render(state) {
     reconcile(filesEl, fileRows, (f) => f.file,
       () => {
         const el = document.createElement("div");
+        el.tabIndex = 0;
+        el.setAttribute("role", "button");
         el.innerHTML = `<div class="f-top"><span class="f-path"></span><span class="f-flag"></span></div>
-                        <div class="f-who"></div><div class="f-hint">click to see the diff</div>`;
+                        <div class="f-who"></div>`;
         el.addEventListener("click", () => openDiff(el.dataset.key));
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDiff(el.dataset.key); }
+        });
         return el;
       },
       (el, f) => {
@@ -755,9 +907,19 @@ function render(state) {
         pathEl.title = f.file;
         const flag = el.querySelector(".f-flag");
         setClass(flag, "f-flag" + (f.level ? " " + f.level : ""));
-        setText(flag, f.level
-          ? `⚠ ${f.touchers.length}${f.horizon === "later" ? " · at merge" : ""}` : "");
-        setText(el.querySelector(".f-who"), f.touchers.map((t) => t.username).join(", "));
+        // In agent mode every collision surfaces "at merge" (separate
+        // worktrees), so the horizon is only news in team mode.
+        const flagText = f.level
+          ? LEVEL[f.level] + (!agents && HORIZON[f.horizon] ? ` · ${HORIZON[f.horizon]}` : "") : "";
+        setText(flag, flagText);
+        const whoHtml = f.touchers.map((t) => {
+          const ln = linesOf(t.change);
+          return whoChip(t.username, ln ? `<span class="ln">${esc(ln)}</span>` : "");
+        }).join("");
+        const whoEl = el.querySelector(".f-who");
+        if (whoEl.dataset.h !== whoHtml) { whoEl.dataset.h = whoHtml; whoEl.innerHTML = whoHtml; }
+        el.setAttribute("aria-label",
+          `${f.file}. ${flagText || "No collision"}. Changed by ${f.touchers.map((t) => t.username).join(", ")}. Open the diff.`);
       });
   }
 
@@ -786,6 +948,8 @@ function render(state) {
   setText($("dockNote"), all.length === 1 ? "recommendation" : "recommendations");
 
   const recsEl = $("recs");
+  // Unless the reader sized it, the dock takes only the room it needs.
+  $("dock").classList.toggle("quiet", !all.length && !$("dock").style.height);
   if (!tasks.length) {
     // Recommendations are written after the collision is detected. Never say
     // "nothing to reconcile" under a red card.
@@ -820,17 +984,18 @@ function render(state) {
         const tone = t.severity === "soft" ? " soft" : t.severity === "info" ? " info" : "";
         setClass(el, "rec" + tone);
         setClass(el.querySelector(".sev"), "sev" + tone);
-        setText(el.querySelector(".sev"), t.kind === "advice" ? "note" : t.severity);
+        setText(el.querySelector(".sev"), t.kind === "advice" ? "Note" : LEVEL[t.severity] || t.severity);
         const whenEl = el.querySelector(".when");
-        const whenTxt = { now: "on push", later: "at merge", unsure: "approximate" }[t.horizon];
+        const whenTxt = agents ? null : HORIZON[t.horizon];
         whenEl.style.display = whenTxt ? "" : "none";
         if (whenTxt) { setClass(whenEl, "when " + t.horizon); setText(whenEl, whenTxt); }
         setText(el.querySelector(".rec-file"), t.file || "");
         setText(el.querySelector(".age"), ago(t.createdAt));
         setText(el.querySelector(".rec-title"), t.title);
         setText(el.querySelector(".rec-desc"), t.description || "");
-        setText(el.querySelector(".rec-who"),
-          t.between.map((id) => names[id] || id).join(t.kind === "advice" ? ", " : " ↔ "));
+        const recWho = t.between.map((id) => whoChip(names[id] || id)).join(t.kind === "advice" ? " " : " ↔ ");
+        const recWhoEl = el.querySelector(".rec-who");
+        if (recWhoEl.dataset.h !== recWho) { recWhoEl.dataset.h = recWho; recWhoEl.innerHTML = recWho; }
 
         const ownedEl = el.querySelector(".owned");
         const owned = t.status !== "open";
@@ -838,18 +1003,23 @@ function render(state) {
         if (owned) setText(ownedEl, `▸ ${t.ownerName || "someone"} is handling this · ${t.status}`);
 
         const mine = t.owner === me;
-        const wantBtns = [
-          !owned && ["claim", "Claim", "primary"],
-          mine && t.status === "claimed" && ["resolving", "Start", ""],
-          mine && t.status !== "done" && ["done", "Done", ""],
-          ["copy", "Copy prompt", ""],
-        ].filter(Boolean);
+        // Claiming is how a TEAM says who handles what. One person supervising
+        // agents needs the prompt, addressed to the agent it was written for.
+        const copyLabel = t.promptFor ? `Copy prompt for ${t.promptFor}` : "Copy prompt";
+        const wantBtns = agents
+          ? [["copy", copyLabel, "primary"]]
+          : [
+              !owned && ["claim", "Claim", "primary"],
+              mine && t.status === "claimed" && ["resolving", "Start", ""],
+              mine && t.status !== "done" && ["done", "Done", ""],
+              ["copy", copyLabel, ""],
+            ].filter(Boolean);
         const acts = el.querySelector(".acts");
-        const sig = wantBtns.map((b) => b[0]).join(",");
+        const sig = wantBtns.map((b) => b[0] + ":" + b[1]).join(",");
         if (acts.dataset.sig !== sig) {   // only rebuild when the button set changes
           acts.dataset.sig = sig;
           acts.innerHTML = wantBtns.map(([act, label, cls]) =>
-            `<button class="act ${cls}" data-act="${act}" data-id="${t.id}">${label}</button>`).join("");
+            `<button class="act ${cls}" data-act="${act}" data-id="${esc(t.id)}" data-label="${esc(label)}">${esc(label)}</button>`).join("");
         }
         const pr = el.querySelector(".prompt");
         if (pr.dataset.txt !== t.prompt) { pr.dataset.txt = t.prompt; setText(pr, t.prompt); }
@@ -974,15 +1144,20 @@ function renderDiff(file) {
   // A file can be in several pairwise conflicts; headline the worst one.
   const inFile = (latest.conflicts || []).filter((c) => c.file === file);
   const conflict = inFile.find((c) => c.level === "hard") || inFile[0];
+  const level = conflict?.level;
+  const sub = (level ? `<span class="pill ${esc(level)}">${LEVEL[level] || esc(level)}</span>` : `<span class="pill">No collision</span>`) +
+    touchers.map(({ d }) => whoChip(d.username)).join("");
+  if ($("diffSub").innerHTML !== sub) $("diffSub").innerHTML = sub;
   const note = conflict
-    ? `<div class="diff-note"><b>${esc(conflict.level)} conflict</b> — ${esc(conflict.reason)}</div>` : "";
+    ? `<div class="diff-note ${esc(level)}"><b>${LEVEL[level] || esc(level)}.</b> ${esc(conflict.reason)}${
+        level === "hard" ? " Git will report a conflict when these are merged." : ""}</div>` : "";
 
   $("diffBody").innerHTML = note + touchers.map(({ d, c }) => `
     <div class="diff-col">
       <div class="diff-who">
-        <span class="av">${esc(initials(d.username))}</span>
+        <span class="av" style="background:${colorOf(d.username)}">${esc(initials(d.username))}</span>
         <b>${esc(d.username)}${d.username === me ? " (you)" : ""}</b>
-        <span class="tag">${esc(d.branch || "detached")} · ${esc(c.summary || "")}</span>
+        <span class="tag">${[d.branch || "detached", linesOf(c)].filter(Boolean).map(esc).join(" · ")}</span>
       </div>
       ${c.private ? `<div class="none">Content not shared — a private path (or sharing is off), so only line ranges left this machine.</div>` : renderPatch(c.patch)}
     </div>`).join("");
@@ -990,13 +1165,23 @@ function renderDiff(file) {
 
 function renderPatch(patch) {
   if (!patch) return `<div class="none">No diff text available for this change.</div>`;
-  const lines = patch.split("\n").filter(
-    (l) => !/^(index |--- |\+\+\+ |diff --git |new file|deleted file|similarity|rename )/.test(l));
-  return `<pre class="diff">` + lines.map((l) => {
-    const cls = l.startsWith("+") ? "add" : l.startsWith("-") ? "del"
-              : l.startsWith("@@") ? "hh" : "ctx";
-    return `<span class="${cls}">${esc(l) || "&nbsp;"}</span>`;
-  }).join("") + `</pre>`;
+  let oldN = null;
+  let newN = null;
+  const rows = [];
+  for (const l of patch.split("\n")) {
+    if (/^(index |--- |\+\+\+ |diff --git |new file|deleted file|similarity|rename |old mode|new mode)/.test(l)) continue;
+    const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    let cls = "ctx";
+    let num = "";
+    if (h) { oldN = +h[1]; newN = +h[2]; cls = "hh"; }
+    else if (l.startsWith("+")) { cls = "add"; if (newN !== null) num = newN++; }
+    else if (l.startsWith("-")) { cls = "del"; if (oldN !== null) num = oldN++; }
+    else if (!l.startsWith("\\") && newN !== null) { num = newN++; oldN++; }
+    rows.push(`<span class="row ${cls}"><span class="ln">${num}</span><span>${esc(l) || "&nbsp;"}</span></span>`);
+  }
+  while (rows.length && rows[rows.length - 1].includes("&nbsp;")) rows.pop();
+  if (!rows.length) return `<div class="none">No line changes to show.</div>`;
+  return `<pre class="diff">${rows.join("")}</pre>`;
 }
 
 /* ---------------- wiring ---------------- */
@@ -1015,7 +1200,7 @@ $("recs").addEventListener("click", (e) => {
       const txt = prompt.dataset.txt || "";
       const say = (label) => {
         btn.textContent = label;
-        setTimeout(() => (btn.textContent = "Copy prompt"), 2500);
+        setTimeout(() => (btn.textContent = btn.dataset.label || "Copy prompt"), 2500);
       };
       // The clipboard needs a secure context and a focused page; when it is
       // refused, show the prompt so it can be selected by hand.
@@ -1071,14 +1256,17 @@ syncDockHeight();
     e.preventDefault();
     startY = e.clientY;
     startH = dock.getBoundingClientRect().height;
+    dock.classList.remove("quiet");          // a size the reader chose wins
     dock.classList.add("dragging");
     addEventListener("pointermove", onMove);
     addEventListener("pointerup", onUp);
   });
   // Double-click the grip to snap back to the default height.
   grip.addEventListener("dblclick", () => {
-    dock.style.height = "320px";
+    dock.style.height = "";          // back to the default size
     dock.classList.remove("collapsed");
+    try { localStorage.removeItem("ahead.dockH"); } catch {}
+    if (latest) render(latest);
     if (latest) drawWires(latest, viewModel(latest));
   });
   try {
@@ -1104,12 +1292,12 @@ $("dockHead").onclick = () => {
   const dock = $("dock");
   const collapsing = !dock.classList.contains("collapsed");
   if (collapsing) {
-    dock.dataset.prevH = dock.style.height || "320px";
+    dock.dataset.prevH = dock.style.height || "";
     dock.classList.add("collapsed");
   } else {
     dock.classList.remove("collapsed");
     const prev = parseFloat(dock.dataset.prevH);
-    dock.style.height = prev > 46 ? dock.dataset.prevH : "320px";
+    dock.style.height = prev > 46 ? dock.dataset.prevH : "";
   }
   syncDockHeight();
   requestAnimationFrame(() => latest && drawWires(latest, viewModel(latest)));

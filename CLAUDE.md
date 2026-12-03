@@ -95,7 +95,7 @@ scripts/                demos (demo-agents.sh is the main one), backtests, load 
 { file, level: "hard" | "soft", between: [a, b], reason, horizon? }
 
 // A task, from server/advisor.js
-{ id, kind, key, title, description, file, between, severity, prompt,
+{ id, kind, key, title, description, file, between, severity, prompt, promptFor,
   status: "open" | "claimed" | "resolving" | "done" | "stale", owner, ownerName, createdAt }
 ```
 

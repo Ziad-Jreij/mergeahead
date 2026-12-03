@@ -236,6 +236,13 @@ async function main() {
   const U = 4182; // a real `ahead up`
   let srv = await startServer(A, { AHEAD_MODE: "agents" });
   const url = (room, extra = "") => `http://127.0.0.1:${A}/?repo=${encodeURIComponent(room)}${extra}`;
+  // Team mode, for what only teams have: claiming, "Mine", chat.
+  const TM = 4184;
+  const tsrv = await startServer(TM, { AHEAD_MODE: "" });
+  const turl = (room, extra = "") => `http://127.0.0.1:${TM}/?repo=${encodeURIComponent(room)}${extra}`;
+  const topen = [];
+  // One branch for everyone: different branches are a team-mode advisory of their own.
+  const tmk = async (room, name, meta = {}) => { const a = await agent(TM, room, name, { branch: "main", ...meta }); topen.push(a); return a; };
   const open = [];
   const mk = async (room, name, meta) => { const a = await agent(A, room, name, meta); open.push(a); return a; };
   const closeAll = () => { while (open.length) open.pop().close(); };
@@ -245,7 +252,7 @@ async function main() {
     await page.goto(url("empty-room"));
     check((await page.eval(text("#people .empty"))).includes("No worktrees yet"), "no empty state for agents");
     check((await page.eval(text("#files .empty"))).includes("No uncommitted work"), "no empty state for files");
-    check((await page.eval(text("#spread"))) === "0 agents · one worktree each", "spread: " + (await page.eval(text("#spread"))));
+    check((await page.eval(text("#spread"))) === "0 agents", "spread: " + (await page.eval(text("#spread"))));
   });
 
   await kase("A2", "the bare URL (no ?repo=) opens the only running room", async () => {
@@ -287,7 +294,7 @@ async function main() {
     await page.goto(url("b1"));
     await page.waitFor(`document.querySelectorAll("#people .node-person").length === 2`);
     check((await page.eval(`[...document.querySelectorAll(".p-count")].every((e) => e.textContent === "clean")`)), "not clean");
-    check((await page.eval(text("#spread"))) === "2 agents · one worktree each", "spread");
+    check((await page.eval(text("#spread"))) === "2 agents · no collisions", "spread: " + (await page.eval(text("#spread"))));
     check((await page.eval(text("#count"))) === "0", "count");
     closeAll();
   });
@@ -297,7 +304,7 @@ async function main() {
     a.send([ch("src/a.py")]);
     await page.goto(url("b2"));
     await page.waitFor(`document.querySelectorAll("#files .node-file").length === 1`);
-    check((await page.eval(text("#spread"))) === "1 agent · one worktree each", "spread");
+    check((await page.eval(text("#spread"))) === "1 agent", "spread: " + (await page.eval(text("#spread"))));
     check((await page.eval(text(".p-count"))) === "1 file", "count text");
     check((await page.eval(text(".f-flag"))) === "", "unexpected flag");
     check((await page.eval(wiresAligned)) === true, "wires");
@@ -444,7 +451,9 @@ async function main() {
     c.send([ch("src/auth.py", [[40, 45]]), ch("src/api.py", [[30, 35]])]);
     await page.goto(url("d1"));
     await page.waitFor(`document.querySelectorAll("#files .node-file.hard").length === 1 && document.querySelectorAll("#files .node-file.soft").length === 1`);
-    check((await page.eval(`document.querySelector("#files .node-file.hard .f-flag").textContent`)).startsWith("⚠ 3"), "hard flag");
+    check((await page.eval(`document.querySelector("#files .node-file.hard .f-flag").textContent`)) === "Overlapping lines", "hard flag");
+    check((await page.eval(`document.querySelectorAll("#files .node-file.hard .f-who .who").length`)) === 3, "all three agents named on the card");
+    check(/^\(1\) /.test(await page.eval("document.title")), "the tab title counts the overlapping file: " + (await page.eval("document.title")));
     check((await page.eval(`document.querySelector("#files .node-file").classList.contains("hard")`)), "hard file is not first");
     check((await page.eval(wiresAligned)) === true, "wires");
   });
@@ -456,8 +465,23 @@ async function main() {
     await page.waitFor(`document.querySelectorAll("#recs .rec").length >= 2`, 25000, "advisor cards");
   });
 
-  await kase("D3", "claim -> start -> done as ?me=alice; filters show the right cards", async () => {
-    await page.goto(url("d1", "&me=alice"));
+  await kase("D3", "agent mode: each card offers the prompt for the agent it was written for, no team workflow", async () => {
+    await page.goto(url("d1"));
+    await page.waitFor(`document.querySelectorAll("#recs .rec").length >= 2`, 25000);
+    const labels = await page.eval(`[...document.querySelectorAll("#recs .rec .acts button")].map((b) => b.textContent)`);
+    check(labels.length >= 2 && labels.every((l) => /^Copy prompt for \w/.test(l)), "buttons: " + JSON.stringify(labels));
+    check(!(await page.eval(visible('.fchip[data-f="mine"]'))), "the team-only 'Mine' filter is shown");
+    check(!(await page.eval(visible("#fab"))), "the team chat button is shown in agent mode");
+    const titles = await page.eval(`[...document.querySelectorAll("#recs .rec-title")].map((e) => e.textContent)`);
+    check(titles.every((t) => !/ with \w+$/.test(t)), "a title is written from one side: " + JSON.stringify(titles));
+  });
+
+  await kase("D3b", "team mode: claim -> start -> done as ?me=alice; filters show the right cards", async () => {
+    const a = await tmk("d3", "sso"), b = await tmk("d3", "ratelimit"), c = await tmk("d3", "discounts");
+    a.send([ch("src/auth.py", [[5, 13]])]);
+    b.send([ch("src/auth.py", [[8, 10]]), ch("src/api.py", [[1, 5]])]);
+    c.send([ch("src/api.py", [[30, 35]])]);
+    await page.goto(turl("d3", "&me=alice"));
     await page.waitFor(`document.querySelectorAll("#recs .rec").length >= 2`, 25000);
     await page.click('#recs .rec button[data-act="claim"]');
     await page.waitFor(`[...document.querySelectorAll("#recs .owned")].some((e) => e.style.display !== "none" && e.textContent.includes("alice is handling this · claimed"))`);
@@ -473,13 +497,13 @@ async function main() {
     await page.waitFor(`document.querySelectorAll("#recs .rec").length === ${before - 1}`);
   });
 
-  await kase("D4", "someone else's claim shows live, without a Claim button", async () => {
-    await page.goto(url("d1", "&me=alice"));
-    const s = io(`http://127.0.0.1:${A}`, { transports: ["websocket"], forceNew: true });
+  await kase("D4", "team mode: someone else's claim shows live, without a Claim button", async () => {
+    await page.goto(turl("d3", "&me=alice"));
+    const s = io(`http://127.0.0.1:${TM}`, { transports: ["websocket"], forceNew: true });
     await new Promise((r) => s.once("connect", r));
-    s.emit("join", { repoId: "d1", username: "bob", asConnector: false });
+    s.emit("join", { repoId: "d3", username: "bob", asConnector: false });
+    await page.waitFor(`latest.tasks.some((t) => t.status === "open")`, 25000, "an open task");
     const id = await page.eval(`latest.tasks.find((t) => t.status === "open")?.id`);
-    check(id, "no open task to claim");
     s.emit("claim_task", { taskId: id });
     await page.waitFor(`(() => { const el = document.querySelector('#recs .rec[data-key="${id}"]'); return el && el.textContent.includes("bob is handling this") && !el.querySelector('[data-act="claim"]'); })()`);
     s.close();
@@ -607,9 +631,9 @@ async function main() {
     closeAll();
   });
 
-  await kase("F5", "chat: send, ignore blank, cap 500 chars, unread badge, two messages in the same millisecond both show once", async () => {
-    const a = await mk("f5", "sso");
-    await page.goto(url("f5", "&me=alice"));
+  await kase("F5", "team chat: send, ignore blank, cap 500 chars, unread badge, two messages in the same millisecond both show once", async () => {
+    const a = await tmk("f5", "sso");
+    await page.goto(turl("f5", "&me=alice"));
     await page.click("#fab");
     await page.eval(`document.getElementById("msg").focus()`);
     await page.type("hello team");
@@ -665,12 +689,12 @@ async function main() {
     closeAll();
   });
 
-  await kase("F8", "?me= an agent's own name marks it '(you)' and 'Mine' finds its collisions", async () => {
-    const a = await mk("f8", "sso"), b = await mk("f8", "billing");
+  await kase("F8", "team mode: ?me= marks you '(you)' and 'Mine' finds your collisions", async () => {
+    const a = await tmk("f8", "sso"), b = await tmk("f8", "billing");
     a.send([ch("src/x.py", [[1, 5]])]); b.send([ch("src/x.py", [[2, 3]])]);
-    await page.goto(url("f8", "&me=sso"));
+    await page.goto(turl("f8", "&me=sso"));
     check((await page.eval(`[...document.querySelectorAll(".p-name")].some((e) => e.textContent === "sso (you)")`)), "no (you)");
-    await page.waitFor(`document.querySelectorAll("#recs .rec").length >= 1`, 25000);
+    await page.waitFor(`latest.tasks.some((t) => t.kind === "conflict")`, 25000, "the collision card");
     await page.click('.fchip[data-f="mine"]');
     check((await page.eval(count("#recs .rec"))) >= 1, "Mine is empty for sso");
     await page.click('.fchip[data-f="all"]');
@@ -728,6 +752,8 @@ async function main() {
   });
 
   closeAll();
+  topen.forEach((a) => a.close());
+  await tsrv.stop();
   await srv.stop();
   await browser.close();
 

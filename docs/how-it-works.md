@@ -193,7 +193,7 @@ The snapshot:
   devs: [{ devId, username, branch, worktree, online, lastSeen, changes: [...] }],
   trees: { "worktree-sso": ["sso"], ... },          // grouped by branch
   conflicts: [{ file, level: "hard" | "soft", between: [a, b], reason, horizon }],
-  tasks: [{ id, title, file, between, severity, prompt, status, owner, ... }],
+  tasks: [{ id, title, file, between, severity, prompt, promptFor, status, owner, ... }],
   registry: [...],                                   // contract changes (team mode)
   chat: [{ id, username, text, ts }],                 // last 100
   aiNotice: null | "why the AI layer is degraded"

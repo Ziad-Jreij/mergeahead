@@ -148,6 +148,10 @@ async function main() {
   await new Promise((r) => setTimeout(r, 1200)); // let a refine pass run
   state = await currentState(viewer);
   assert(state.tasks.length === 1, "no duplicate task for an already-tracked conflict");
+  assert(
+    state.tasks[0].id === task.id && state.tasks[0].severity === "soft",
+    "the same card follows the collision from hard to soft, rewritten for what is true now"
+  );
 
   // --- claim_task sets the owner and flips status ---
   waiting = nextState(viewer, (s) => s.tasks[0]?.status === "claimed", "claim");

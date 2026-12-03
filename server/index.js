@@ -9,7 +9,7 @@ import { Server } from "socket.io";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { detectAll, detectAllSemantic } from "./conflicts.js";
-import { proposeTask, proposeAdvisories, taskKey } from "./advisor.js";
+import { proposeTask, proposeAdvisories, taskKey, fallbackTask } from "./advisor.js";
 import { summary as aiSummary, banner as aiBanner } from "./aiStatus.js";
 import * as store from "./store.js";
 import { checkRequest, parseList, isLoopback } from "./access.js";
@@ -269,10 +269,26 @@ function scheduleRefine(repoId) {
 // model call — the dashboard gets them on the same broadcast as the conflicts.
 function reapTasks(repo, repoId) {
   const advisories = proposeAdvisories(snapshotDevs(repo, repoId));
-  const live = new Set([
-    ...conflictGroups(repo.conflicts).map(taskKey),
-    ...advisories.map(taskKey),
-  ]);
+  const groups = new Map(conflictGroups(repo.conflicts).map((g) => [taskKey(g), g]));
+  const live = new Set([...groups.keys(), ...advisories.map(taskKey)]);
+
+  // Same file, changed severity (the overlapping change was committed, or a
+  // new one overlaps): the card's words describe the old situation. Keep the
+  // card - its id, owner and status - and rewrite it for what is true now.
+  for (const task of repo.tasks) {
+    const g = task.status !== "done" && task.kind === "conflict" ? groups.get(taskKey(task)) : null;
+    if (!g || g.level === task.severity) continue;
+    const fresh = fallbackTask(snapshotDevs(repo, repoId), g);
+    Object.assign(task, {
+      severity: g.level,
+      between: fresh.between,
+      horizon: fresh.horizon,
+      title: fresh.title,
+      description: fresh.description,
+      prompt: fresh.prompt,
+      promptFor: fresh.promptFor,
+    });
+  }
 
   for (const task of repo.tasks) {
     if (task.status === "done" || live.has(taskKey(task))) continue;

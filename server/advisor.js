@@ -117,12 +117,15 @@ function describeChanges(dev) {
 // working with no network — advisor failure is never fatal.
 export function fallbackTask(pipelineState, conflict) {
   const devs = pipelineState.devs || [];
-  const nameOf = (id) => devs.find((d) => d.devId === id)?.username || "a teammate";
+  const agents = pipelineState.mode === "agents";
+  const nameOf = (id) => devs.find((d) => d.devId === id)?.username || (agents ? "another agent" : "a teammate");
   const others = conflict.between.slice(1).map(nameOf);
   const crowd = conflict.between.length > 2;
-  const withWhom = crowd
-    ? `${conflict.between.length} people are editing it`
-    : `with ${others[0]}`;
+  // The title is read by everyone in the room (and on the dashboard by whoever
+  // is looking), so it names both sides instead of "with X", which read wrong
+  // to X. The prompt is still written to one of them: `promptFor` says who.
+  const everyone = conflict.between.map(nameOf);
+  const pair = everyone.slice(0, 2).join(" and ");
   const listed = others.length > 1
     ? others.slice(0, -1).join(", ") + " and " + others[others.length - 1]
     : others[0] || "a teammate";
@@ -141,12 +144,16 @@ export function fallbackTask(pipelineState, conflict) {
     horizon: conflict.horizon || "unsure",
     key: `conflict:${conflict.file}`,
     title: crowd
-      ? `${conflict.file} — ${conflict.between.length} people are editing it`
-      : `Reconcile ${conflict.file} ${withWhom}`,
+      ? `${conflict.between.length} ${agents ? "agents" : "people"} are editing ${conflict.file}`
+      : conflict.level === "hard"
+      ? `${pair} changed the same lines of ${conflict.file}`
+      : `${pair} are both changing ${conflict.file}`,
     description: [conflict.reason, when].filter(Boolean).join(" "),
     file: conflict.file,
     between: [...conflict.between],
     severity: conflict.level,
+    // Who the prompt below is written to ("you" in it). Additive.
+    promptFor: nameOf(conflict.between[0]),
     prompt: `${crowd ? `You, ${listed} all` : `You and ${listed} both`} have uncommitted changes to \`${conflict.file}\`.
 
 ${conflict.reason}
