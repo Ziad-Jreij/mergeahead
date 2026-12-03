@@ -12,7 +12,7 @@
 
 import { spawn, execFileSync } from "child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync, statSync, realpathSync } from "fs";
-import { dirname, join, resolve } from "path";
+import { dirname, join, relative, resolve } from "path";
 import { fileURLToPath } from "url";
 import { homedir } from "os";
 import { createInterface } from "readline";
@@ -66,6 +66,9 @@ ${bold("Agent mode")} (one machine, several agents in git worktrees)
   ahead mcp [--cwd <dir>]
       MCP server for an agent (check_files and more). For Claude Code:
       claude mcp add --scope user merge-ahead -- node ${join(ROOT, "bin", "ahead.js")} mcp
+  ahead status [--json]
+      One look at every worktree without ahead up running: collisions,
+      cross-file uses, agents behind main. Exits 1 when something will conflict.
   ahead doctor
       Check that everything is in place: Node, git, which agents are set up,
       the hook scripts, and whether ahead up is running for this repository.
@@ -77,6 +80,41 @@ ${bold("Team mode")} (several people, each on their own machine; see docs/team-m
   ahead connect <repoPath> <name> <room> [serverUrl]
 
 Docs: ${pkg.homepage || "README.md"}`;
+
+// ---------------------------------------------------------------------------
+// The lines the terminal shows, for `ahead up`'s live feed and `ahead status`.
+// ---------------------------------------------------------------------------
+
+// Every line the feed can show, keyed, with what to print when it appears and
+// when it clears: collisions, cross-file uses, agents behind main.
+function feedEntries(s) {
+  const now = new Map();
+  for (const k of s.conflicts || []) {
+    const pair = [...k.between].sort().join(" ↔ "); // sorted: the same pair always reads the same way
+    now.set(`c|${k.file}|${pair}`, {
+      level: k.level,
+      show: `${k.level === "hard" ? red("●") : yellow("●")} ${bold(k.file)}  ${pair}  ${dim(k.level === "hard" ? "overlapping lines" : "same file, different lines")}`,
+      gone: `${green("✓")} ${k.file}  ${pair}  ${dim("no longer overlapping")}`,
+    });
+  }
+  for (const u of s.crossfile || []) {
+    const label = u.field ? `.${u.name}` : `${u.name}()`;
+    const by = u.landed ? "which changed on the main branch" : `which ${u.owner} is changing`;
+    now.set(`x|${u.username}|${u.file}|${u.name}|${u.owner}`, {
+      level: u.kind,
+      show: `${yellow("◆")} ${bold(u.file)}  ${u.username} calls ${label}, ${by}  ${dim(`(${u.definedIn})`)}`,
+      gone: `${green("✓")} ${u.file}  ${u.username}: ${label} no longer at risk`,
+    });
+  }
+  for (const d of s.drift || []) {
+    now.set(`d|${d.username}|${d.file}`, {
+      level: d.level,
+      show: `${d.level === "hard" ? red("▲") : yellow("▲")} ${bold(d.file)}  ${d.username} is behind main  ${dim(d.level === "hard" ? "the same lines changed there" : "the file changed there")}`,
+      gone: `${green("✓")} ${d.file}  ${d.username} is no longer behind main here`,
+    });
+  }
+  return now;
+}
 
 // ---------------------------------------------------------------------------
 // ahead up
@@ -230,33 +268,7 @@ async function up(flags) {
     console.log(`  ${red("!")} The collision feed was refused by the server (${reason}).`));
   const known = new Map();
   viewer.on("state", (s) => {
-    // Every line the feed can show, keyed, with what to print when it appears
-    // and when it clears: collisions, cross-file uses, agents behind main.
-    const now = new Map();
-    for (const k of s.conflicts || []) {
-      const pair = [...k.between].sort().join(" ↔ "); // sorted: the same pair always reads the same way
-      now.set(`c|${k.file}|${pair}`, {
-        level: k.level,
-        show: `${k.level === "hard" ? red("●") : yellow("●")} ${bold(k.file)}  ${pair}  ${dim(k.level === "hard" ? "overlapping lines" : "same file, different lines")}`,
-        gone: `${green("✓")} ${k.file}  ${pair}  ${dim("no longer overlapping")}`,
-      });
-    }
-    for (const u of s.crossfile || []) {
-      const label = u.field ? `.${u.name}` : `${u.name}()`;
-      const by = u.landed ? "which changed on the main branch" : `which ${u.owner} is changing`;
-      now.set(`x|${u.username}|${u.file}|${u.name}|${u.owner}`, {
-        level: u.kind,
-        show: `${yellow("◆")} ${bold(u.file)}  ${u.username} calls ${label}, ${by}  ${dim(`(${u.definedIn})`)}`,
-        gone: `${green("✓")} ${u.file}  ${u.username}: ${label} no longer at risk`,
-      });
-    }
-    for (const d of s.drift || []) {
-      now.set(`d|${d.username}|${d.file}`, {
-        level: d.level,
-        show: `${d.level === "hard" ? red("▲") : yellow("▲")} ${bold(d.file)}  ${d.username} is behind main  ${dim(d.level === "hard" ? "the same lines changed there" : "the file changed there")}`,
-        gone: `${green("✓")} ${d.file}  ${d.username} is no longer behind main here`,
-      });
-    }
+    const now = feedEntries(s);
     for (const [key, v] of now) {
       const prev = known.get(key);
       if (!prev || prev.level !== v.level) console.log(v.show);
@@ -379,6 +391,80 @@ function init(flags) {
   }
 }
 
+// `ahead status`: one look at every worktree, without `ahead up` running.
+// The same reads and the same rules as the live path (branch point, what
+// landed on main, git's conflict rules, cross-file uses), computed once and
+// printed. Exit 1 when something will conflict, so scripts and CI can use it.
+async function status(flags) {
+  const { listWorktrees, nestedIn, repoIdFor } = await import("../connector/worktrees.js");
+  const { getPendingChanges, getUpstreamChanges } = await import("../connector/gitDiff.js");
+  const { detectAll, mainMoved } = await import("../server/conflicts.js");
+  const { crossFile } = await import("../server/symbols.js");
+
+  let worktrees = [];
+  try {
+    worktrees = await listWorktrees(process.cwd());
+  } catch {
+    fail("not inside a git repository.");
+  }
+  if (!worktrees.length) fail("no worktrees found.");
+  const main = worktrees[0];
+
+  const devs = await Promise.all(
+    worktrees.map(async (wt) => {
+      // The main checkout does not count its nested agent worktrees as its own files.
+      const exclude = nestedIn(wt, worktrees).map((p) => relative(wt.path, p));
+      const [changes, upstream] = await Promise.all([
+        getPendingChanges(wt.path, { exclude, baseWorktree: main.path }),
+        wt.path === main.path ? null : getUpstreamChanges(wt.path, main.path),
+      ]);
+      return { username: wt.name, branch: wt.branch || null, path: wt.path, changes, upstream };
+    })
+  );
+  const rank = { hard: 0, soft: 1 };
+  const result = {
+    // Hard collisions first, then by file, so the worst news is the first line.
+    conflicts: detectAll(Object.fromEntries(devs.map((d) => [d.username, d.changes])))
+      .sort((a, b) => (rank[a.level] ?? 2) - (rank[b.level] ?? 2) || a.file.localeCompare(b.file)),
+    crossfile: crossFile(devs).uses,
+    drift: mainMoved(devs),
+  };
+  const hard = result.conflicts.some((c) => c.level === "hard") || result.drift.some((d) => d.level === "hard");
+  process.exitCode = hard ? 1 : 0;
+
+  if (flags.json) {
+    // No diff text: line ranges are enough for a script, and nothing private
+    // ends up in a CI log.
+    console.log(JSON.stringify({
+      repo: repoIdFor(main.path),
+      worktrees: devs.map((d) => ({
+        name: d.username, branch: d.branch, path: d.path,
+        files: d.changes.map((c) => ({
+          file: c.file, lines: (c.hunks || []).map(({ start, end }) => ({ start, end })),
+          ...(c.untracked ? { new: true } : {}), ...(c.binary ? { binary: true } : {}),
+        })),
+        ...(d.upstream ? { behindMain: { commits: d.upstream.commits, files: d.upstream.changes.map((c) => c.file) } } : {}),
+      })),
+      conflicts: result.conflicts,
+      crossFile: result.crossfile,
+      behindMain: result.drift.map(({ excerpt, hunks, ...x }) => x),
+      hard,
+    }, null, 2));
+    return;
+  }
+
+  console.log(`${bold("Merge Ahead")} status: ${bold(repoIdFor(main.path))}, ${worktrees.length} worktree${worktrees.length === 1 ? "" : "s"}\n`);
+  const lines = [...feedEntries(result).values()].map((v) => v.show);
+  if (lines.length) for (const l of lines) console.log(l);
+  else console.log(`${green("✓")} No collisions between worktrees.`);
+  console.log("");
+  console.log(dim(devs
+    .slice()
+    .sort((a, b) => a.username.localeCompare(b.username))
+    .map((d) => `${d.username}: ${d.changes.length ? `${d.changes.length} file${d.changes.length === 1 ? "" : "s"}` : "clean"}`)
+    .join(" · ")));
+}
+
 // `ahead doctor`: is everything in place for this repository? Each line is a
 // check a user would otherwise have to know to make. Read-only, like the rest.
 async function doctor() {
@@ -486,6 +572,9 @@ switch (cmd) {
     break;
   case "doctor":
     await doctor();
+    break;
+  case "status":
+    await status(flags);
     break;
   case "debug":
     debug(rest);

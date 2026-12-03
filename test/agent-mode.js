@@ -5,7 +5,7 @@
 // (access), worktree discovery and naming, the pre-edit guard, the session
 // briefing, `ahead init`, and the whole loop end to end.
 
-import { execFileSync, spawn } from "child_process";
+import { execFileSync, spawn, spawnSync } from "child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, realpathSync } from "fs";
 import { tmpdir } from "os";
 import { join, sep } from "path";
@@ -488,6 +488,35 @@ async function aheadUpCase() {
   }
 }
 
+async function statusCase() {
+  // `ahead status`: the same picture as ahead up, once, with nothing running.
+  const base = mkdtempSync(join(tmpdir(), "ahead-status-"));
+  const repo = join(base, "shop");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  const git = gitRepo(repo);
+  const auth = "def login(user, password):\n    return check(user, password)\n\n\ndef logout(user):\n    pass\n";
+  writeFileSync(join(repo, "src/auth.py"), auth);
+  writeFileSync(join(repo, ".gitignore"), ".claude/worktrees/\n");
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  git("worktree", "add", "-q", ".claude/worktrees/sso", "-b", "worktree-sso");
+  git("worktree", "add", "-q", ".claude/worktrees/rate", "-b", "worktree-rate");
+  const ahead = (...a) => spawnSync(process.execPath, [join(ROOT, "bin/ahead.js"), ...a], { cwd: repo, encoding: "utf8" });
+  try {
+    const clean = ahead("status");
+    assert(clean.status === 0 && /No collisions/.test(clean.stdout), "ahead status on a clean repository: no collisions, exit 0");
+    writeFileSync(join(repo, ".claude/worktrees/sso/src/auth.py"), auth.replace("def login(user, password):", "def login(token):"));
+    writeFileSync(join(repo, ".claude/worktrees/rate/src/auth.py"), auth.replace("def login(user, password):", "def login(user, password, ip):"));
+    const hard = ahead("status");
+    assert(hard.status === 1 && /src\/auth\.py\s+rate ↔ sso\s+overlapping lines/.test(hard.stdout), "ahead status reports an overlap and exits 1, without ahead up running");
+    const json = JSON.parse(ahead("status", "--json").stdout);
+    assert(json.hard === true && json.conflicts[0].level === "hard" && json.worktrees.length === 3 && !JSON.stringify(json).includes("check(user"),
+      "ahead status --json gives the same verdict with line ranges, and no diff text");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   await privacyCase();
   await untrackedCase();
@@ -495,6 +524,7 @@ async function main() {
   await worktreeNamingCase();
   await guardLogicCase();
   await initCase();
+  await statusCase();
   await aheadUpCase();
   console.log(`\n✓ agent mode: ${passed} checks passed`);
   process.exit(0);

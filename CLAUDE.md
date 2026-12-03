@@ -47,7 +47,7 @@ a human who chose to.
 ## Map
 
 ```
-bin/ahead.js            CLI: up, init, demo, doctor, mcp, debug, connect, server
+bin/ahead.js            CLI: up, init, demo, status, doctor, mcp, debug, connect, server
 bin/setup.js            what `ahead init --agent` writes into each agent's config (pure)
 server/
   index.js              Express + Socket.IO; state per repo room; broadcasts snapshots

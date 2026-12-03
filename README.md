@@ -74,6 +74,10 @@ ahead up
 ahead doctor      # in another terminal: checks the setup and says what is missing
 ```
 
+For a one-off look without `ahead up` running, `ahead status` prints every collision,
+cross-file use and agent behind main, and exits 1 when something will conflict, so it
+also works in a script or a CI step (`ahead status --json` for the details).
+
 Start your agents the way you normally do, each in its own worktree: `claude -w sso`
 in Claude Code, parallel agents in Cursor, or `git worktree add` with any agent.
 `ahead up` finds every worktree of the repository, including ones created while it
