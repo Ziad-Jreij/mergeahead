@@ -19,7 +19,7 @@ async function git(repoPath, args) {
 
 // Hunk headers look like: @@ -12,3 +14,5 @@ optional context
 // With --unified=0 the +start,count refers to the new (working-tree) file.
-const HUNK_RE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 // Parse `git diff HEAD --unified=0` output into [{ file, hunks, summary }].
 // Cap the per-file patch text we ship upstream. The semantic classifier only
@@ -47,12 +47,18 @@ export function parseDiff(diffText, { maxPatchChars = MAX_PATCH_CHARS } = {}) {
 
     const h = line.match(HUNK_RE);
     if (h) {
-      const start = parseInt(h[1], 10);
-      const count = h[2] === undefined ? 1 : parseInt(h[2], 10);
+      const oldStart = parseInt(h[1], 10);
+      const oldCount = h[2] === undefined ? 1 : parseInt(h[2], 10);
+      const start = parseInt(h[3], 10);
+      const count = h[4] === undefined ? 1 : parseInt(h[4], 10);
       // A pure deletion has count 0; represent it as the single line it sits on
       // so range-overlap comparisons still work.
       const end = count === 0 ? start : start + count - 1;
-      current.hunks.push({ start, end });
+      // start/end: lines in THIS working tree. oldStart/oldCount/newCount:
+      // where the change sits in the committed file, which is the one
+      // coordinate system two worktrees share. Each tree's own edits shift
+      // its line numbers, so comparing start/end across trees drifts.
+      current.hunks.push({ start, end, oldStart, oldCount, newCount: count });
     }
   }
   if (current) changes.push(current);
@@ -250,7 +256,7 @@ export async function getBaseInfo(repoPath) {
 // Two deliberate differences from getPendingChanges():
 //
 //   1. merge-base..HEAD, not HEAD..working-tree. This is the DURABLE signal
-//      (ROADMAP.md R5): committed work that will land, rather than an edit that
+//      (docs/design/roadmap.md R5): committed work that will land, rather than an edit that
 //      may be reverted in a minute. Acting on the weak signal is the mistake
 //      that sank the previous product.
 //

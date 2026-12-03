@@ -17,6 +17,7 @@
 
 import { readFileSync } from "fs";
 import { relative, sep, isAbsolute } from "path";
+import { baseRange, hasBase, toBase, overlaps } from "../server/hunks.js";
 
 const MARGIN = 1; // git conflicts on adjacent lines too, not only shared ones
 const EXCERPT_LINES = 14;
@@ -73,10 +74,20 @@ export function editRange(toolName, input = {}, currentText = null) {
   return start === Infinity ? null : { start, end };
 }
 
-export function overlapsHunks(range, hunks = []) {
+// Does my edit (lines of MY tree) touch their hunks (lines of THEIR tree)?
+// Compared in the committed file's coordinates when the hunks carry them -
+// both trees' own edits shift their line numbers - else in raw lines with a
+// one-line margin, since git also conflicts on adjacent changes.
+export function overlapsHunks(range, hunks = [], myHunks = []) {
   if (!range) return false;
   if (range.whole) return hunks.length > 0;
-  return hunks.some((h) => range.start <= h.end + MARGIN && h.start - MARGIN <= range.end);
+  return hunks.some((h) => {
+    if (hasBase(h)) {
+      const mine = { start: toBase(range.start, myHunks), end: toBase(range.end, myHunks) };
+      return overlaps(mine, baseRange(h));
+    }
+    return range.start <= h.end + MARGIN && h.start - MARGIN <= range.end;
+  });
 }
 
 function spanOf(hunks) {
@@ -114,7 +125,8 @@ export function findOverlap(state, payload, { read = (p) => readFileSync(p, "utf
   const range =
     current == null && toolName !== "Write" ? null : editRange(toolName, input, current);
 
-  const rows = others.map((o) => ({ ...o, hard: overlapsHunks(range, o.hunks) }));
+  const mine = state.files.find((f) => f.file === file && f.username === owner.name)?.hunks || [];
+  const rows = others.map((o) => ({ ...o, hard: overlapsHunks(range, o.hunks, mine) }));
   return {
     file,
     me: owner.name,

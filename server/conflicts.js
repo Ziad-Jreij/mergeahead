@@ -21,6 +21,7 @@
 import { createHash } from "crypto";
 import { recordOk, recordError } from "./aiStatus.js";
 import { requestShape, classifyModel } from "./model.js";
+import { baseRange, hasBase } from "./hunks.js";
 
 // Classification is the HIGH-FREQUENCY call: it fires whenever any two devs'
 // shared-file diffs change, so it dominates the bill. It is also a bounded
@@ -28,7 +29,7 @@ import { requestShape, classifyModel } from "./model.js";
 // colour on a chip. That makes it the right place for a cheap model.
 //
 // The advisor (server/advisor.js) is the opposite: rare, and its output is the
-// product. It defaults to Opus. See PRODUCTION.md §3.
+// product. It defaults to Opus. See docs/design/production.md §3.
 //
 // The default lives in server/model.js (classifyModel).
 
@@ -64,8 +65,13 @@ function createLimiter(max) {
 
 const limit = createLimiter(MAX_CONCURRENT);
 
+// Compare in the committed file's coordinates when both hunks carry them; see
+// server/hunks.js for why working-tree line numbers drift between trees.
 function rangesOverlap(a, b) {
-  return a.start <= b.end && b.start <= a.end;
+  const both = hasBase(a) && hasBase(b);
+  const x = both ? baseRange(a) : a;
+  const y = both ? baseRange(b) : b;
+  return x.start <= y.end && y.start <= x.end;
 }
 
 // ---------------------------------------------------------------------------

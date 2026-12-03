@@ -196,6 +196,24 @@ async function guardLogicCase() {
   assert(write?.hard && renderOverlap(write).context.includes("is creating this file too"), "two agents creating the same new file is hard");
   assert(findOverlap({ ...state, mode: "team" }, edit("/w/shop-search/src/auth.py", "def login(u):"), { read }) === null, "team mode never reports file overlap (ROADMAP: noise between people)");
   assert(findOverlap(state, edit("/elsewhere/x.py", "a"), { read }) === null, "files outside every watched worktree are ignored");
+
+  // Line drift: my own pending edits shift my line numbers. The comparison has
+  // to happen in the committed file's coordinates, or edits far apart look
+  // adjacent (this was a real false "ask" in the demo).
+  const { overlapsHunks } = await import("../hooks/overlap.js");
+  const { toBase } = await import("../server/hunks.js");
+  const myInsert = [{ start: 9, end: 11, oldStart: 8, oldCount: 0, newCount: 3 }]; // I added 3 lines after line 8
+  assert(toBase(14, myInsert) === 11 && toBase(5, myInsert) === 5, "my lines map back to the committed file through my own edits");
+  const theirs = [{ start: 15, end: 15, oldStart: 15, oldCount: 1, newCount: 1 }]; // they changed committed line 15
+  assert(!overlapsHunks({ start: 14, end: 14 }, theirs, myInsert), "an edit that only looks adjacent because of my own insertion is not an overlap");
+  assert(overlapsHunks({ start: 18, end: 18 }, theirs, myInsert), "an edit on the same committed line is an overlap, whatever my tree's numbering");
+
+  const { classifyPair } = await import("../server/conflicts.js");
+  const a = [{ file: "f.py", hunks: [{ start: 5, end: 5, oldStart: 4, oldCount: 0, newCount: 1 }] }];
+  const b = [{ file: "f.py", hunks: [{ start: 5, end: 5, oldStart: 4, oldCount: 0, newCount: 1 }] }];
+  const c = [{ file: "f.py", hunks: [{ start: 30, end: 31, oldStart: 20, oldCount: 2, newCount: 2 }] }];
+  assert(classifyPair("x", a, "y", b)[0].level === "hard", "two insertions at the same spot are hard, as git would conflict");
+  assert(classifyPair("x", a, "z", c)[0].level === "soft", "the dashboard compares in committed-file lines too");
 }
 
 async function initCase() {

@@ -180,7 +180,13 @@ server.registerTool(
           branch: d.branch,
           lines: c.hunks,
           newFile: Boolean(c.untracked),
-          diffExcerpt: c.patch ? c.patch.split("\n").slice(0, 20).join("\n") : null,
+          diffExcerpt: c.patch
+            ? c.patch
+                .split("\n")
+                .filter((l) => !/^(diff --git|index |--- |\+\+\+ )/.test(l))
+                .slice(0, 20)
+                .join("\n")
+            : null,
         }));
       return { file, status: others.length ? "in use" : "clear", others };
     });
