@@ -5,6 +5,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { readFile, stat } from "fs/promises";
+import { realpathSync } from "fs";
 import { join } from "path";
 
 const run = promisify(execFile);
@@ -151,6 +152,10 @@ export async function branchPoint(repoPath, baseWorktree) {
   }
 }
 
+function real(p) {
+  try { return realpathSync(p); } catch { return p; }
+}
+
 // Agent mode: what has landed on the main checkout since this branch left it.
 // Same base, same coordinates as getPendingChanges, so the two can be compared
 // line for line: where this worktree's own changes touch what landed, merging
@@ -193,6 +198,8 @@ export async function getUpstreamChanges(repoPath, baseWorktree) {
 }
 
 export async function getPendingChanges(repoPath, { exclude = [], untracked = true, baseWorktree = null } = {}) {
+  // The main checkout compares with its own HEAD: nothing to look up.
+  if (baseWorktree && real(baseWorktree) === real(repoPath)) baseWorktree = null;
   let tracked = [];
   try {
     const base = await branchPoint(repoPath, baseWorktree);

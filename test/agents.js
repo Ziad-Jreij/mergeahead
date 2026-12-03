@@ -185,6 +185,9 @@ async function driftCase() {
   const p = project(snap, { me: "rate" });
   assert(p.drift.some((d) => d.file === "src/auth.py" && d.level === "untouched"), "the hook data lists every file that moved on main, not only ones this branch changed");
   assert(p.symbols.some((s) => s.name === "login" && s.landed), "the hook data lists definitions that changed on main since this branch started");
+  const { agentsBriefing } = await import("../hooks/session-start.js");
+  const brief = agentsBriefing({ mode: "agents", me: "rate", worktrees: {}, files: [], symbols: p.symbols }, null);
+  assert(/login/.test(brief || "") && /changed on the main branch/.test(brief), "the session briefing names a function changed on main even when no other agent is working");
 }
 
 async function mirrorCase() {

@@ -379,6 +379,10 @@ async function squashCase() {
   const after = await getPendingChanges(wt, { baseWorktree: repo });
   const up = await getUpstreamChanges(wt, repo);
   assert(after.length === 0 && up === null, "after a squash merge the agent's work counts as landed, and main has not moved under it");
+  writeFileSync(join(repo, "b.py"), "x = 1\n");
+  git(repo, "add", "b.py");
+  const asMain = JSON.stringify(await getPendingChanges(repo, { baseWorktree: repo }));
+  assert(asMain === JSON.stringify(await getPendingChanges(repo)) && asMain.includes("b.py"), "the main checkout's own changes are the same whether or not it is named as the base");
 }
 
 async function main() {

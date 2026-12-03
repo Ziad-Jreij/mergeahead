@@ -64,11 +64,13 @@ export function agentsBriefing(state, cwd) {
     if (!byAgent.has(f.username)) byAgent.set(f.username, { branch: f.branch, files: [] });
     byAgent.get(f.username).files.push(f.file);
   }
-  if (!byAgent.size) return null;
 
-  // Definitions they are removing, renaming or re-signing, which code in
-  // other files may still call the old way (server/symbols.js).
+  // Definitions being removed, renamed or re-signed, which code in other files
+  // may still call the old way (server/symbols.js): by other agents, or
+  // already on the main branch since this branch started (`landed`). The
+  // latter matter even when every other agent has finished.
   const changed = (state.symbols || []).filter((s) => s.username !== me);
+  if (!byAgent.size && !changed.length) return null;
 
   const lines = [...byAgent.entries()].map(([name, a]) => {
     const shown = a.files.slice(0, 6).map((f) => `\`${f}\``).join(", ");
@@ -76,19 +78,30 @@ export function agentsBriefing(state, cwd) {
     const branch = a.branch ? ` (branch \`${a.branch}\`)` : "";
     return `- \`${name}\`${branch}: ${shown}${more}`;
   });
-  return (
-    `Merge Ahead: other coding agents are working in this repository right now, each in its own git worktree. ` +
-    `Their changes in progress (not merged yet):\n\n${lines.join("\n")}\n\n` +
-    (changed.length
-      ? `They are changing code other files may depend on:\n\n${changed.slice(0, 8).map((s) =>
-          `- \`${s.name}\` in \`${s.file}\` (${s.username}): ${s.kind === "removed" ? "removed" : s.kind === "renamed" ? `renamed: \`${s.after}\`` : `now \`${s.after}\``}`
-        ).join("\n")}\n\nWhen your code calls any of these, write against their new version or tell the user. ` +
-        `Git would merge both files cleanly and the code would break at run time.\n\n`
-      : "") +
-    `Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, ` +
-    `because both changes will have to be merged. Merge Ahead will flag any edit that overlaps their lines. ` +
-    `Merge Ahead is read-only and has changed nothing.`
+  const now = (s) => s.kind === "removed" ? "removed" : s.kind === "renamed" ? `renamed: \`${s.after}\`` : `now \`${s.after}\``;
+  const who = (s) => (s.landed ? "changed on the main branch since this branch started" : s.username);
+  const parts = [];
+  if (byAgent.size) {
+    parts.push(
+      `Merge Ahead: other coding agents are working in this repository right now, each in its own git worktree. ` +
+      `Their changes in progress (not merged yet):\n\n${lines.join("\n")}`
+    );
+  }
+  if (changed.length) {
+    parts.push(
+      `${byAgent.size ? "" : "Merge Ahead: "}Code other files may depend on has changed:\n\n` +
+      changed.slice(0, 8).map((s) => `- \`${s.name}\` in \`${s.file}\` (${who(s)}): ${now(s)}`).join("\n") +
+      `\n\nWhen your code calls any of these, write against the new version or tell the user. ` +
+      `Git would merge the files cleanly and the code would break at run time.`
+    );
+  }
+  parts.push(
+    (byAgent.size
+      ? `Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, ` +
+        `because both changes will have to be merged. Merge Ahead will flag any edit that overlaps their lines. `
+      : "") + `Merge Ahead is read-only and has changed nothing.`
   );
+  return parts.join("\n\n");
 }
 
 async function main() {
