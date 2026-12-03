@@ -684,15 +684,15 @@ async function preEditHookCase() {
   const warned = runHook(edit("return session.user.email"));
   assert(warned, "hook warns when an edit depends on a contract in flight");
   assert(
-    warned.additionalContext.includes("Session.user"),
+    warned.hookSpecificOutput.additionalContext.includes("Session.user"),
     "the warning names the symbol"
   );
   assert(
-    warned.additionalContext.includes("Session.user_id"),
+    warned.hookSpecificOutput.additionalContext.includes("Session.user_id"),
     "the warning names the replacement to write against instead"
   );
   assert(
-    warned.additionalContext.includes("Migrating auth to SSO"),
+    warned.hookSpecificOutput.additionalContext.includes("Migrating auth to SSO"),
     "the warning carries branch intent, which separates a migration from a break"
   );
 
@@ -905,8 +905,8 @@ async function sessionStartCase() {
   mirror("/tmp/ahead-ss-a", [breaking()]);
   const got = brief("/tmp/ahead-ss-a");
   assert(got, "a session opens with a briefing when work is in flight");
-  assert(got.additionalContext.includes("alice/sso"), "the briefing names the branch");
-  assert(got.additionalContext.includes("Migrating auth to SSO"), "the briefing carries intent");
+  assert(got.hookSpecificOutput.additionalContext.includes("alice/sso"), "the briefing names the branch");
+  assert(got.hookSpecificOutput.additionalContext.includes("Migrating auth to SSO"), "the briefing carries intent");
   assert(
     !JSON.stringify(got).includes("permissionDecision"),
     "SessionStart never returns a permission decision"

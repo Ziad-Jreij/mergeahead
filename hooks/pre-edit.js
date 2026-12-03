@@ -127,9 +127,11 @@ async function main() {
     JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
-        // No permissionDecision: advisory only, by design.
+        // No permissionDecision: advisory only, by design. The context has to
+        // live INSIDE hookSpecificOutput - at the top level Claude Code ignores
+        // it, which is how every warning used to be silently dropped.
+        additionalContext: render(hits),
       },
-      additionalContext: render(hits),
     })
   );
 }

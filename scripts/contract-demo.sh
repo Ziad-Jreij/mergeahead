@@ -65,7 +65,7 @@ show_hook() {
     let s = "";
     process.stdin.on("data", (d) => (s += d)).on("end", () => {
       if (!s.trim()) return console.log("   (silent)");
-      const text = JSON.parse(s).additionalContext || "";
+      const text = JSON.parse(s).hookSpecificOutput?.additionalContext || "";
       console.log(text.split("\n").map((l) => "   | " + l).join("\n"));
     });'
 }

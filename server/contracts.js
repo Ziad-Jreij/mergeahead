@@ -29,10 +29,7 @@
 
 import { createHash } from "crypto";
 import { recordOk, recordError } from "./aiStatus.js";
-import { requestShape } from "./model.js";
-
-const extractModel = () =>
-  process.env.AHEAD_EXTRACT_MODEL || process.env.AHEAD_MODEL || "claude-haiku-4-5";
+import { requestShape, extractModel } from "./model.js";
 
 const REQUEST_TIMEOUT_MS = Number(process.env.AHEAD_REQUEST_TIMEOUT_MS || 45000);
 

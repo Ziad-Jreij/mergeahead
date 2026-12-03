@@ -59,11 +59,14 @@ async function main() {
 
   process.stdout.write(
     JSON.stringify({
-      additionalContext:
+      hookSpecificOutput: {
+        hookEventName: "SessionStart",
+        additionalContext:
         `${text}\n\n` +
         `These are on OTHER developers' branches and are not in this working tree yet. ` +
         `When writing code that touches any of them, write against the new shape. ` +
         `Ahead is read-only and has changed nothing.`,
+      },
     })
   );
 }

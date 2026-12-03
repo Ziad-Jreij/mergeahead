@@ -19,8 +19,28 @@
 // operator-configurable, this cannot be a fixed assumption in each call site -
 // somebody will point one at a model with a different shape. Ask here instead.
 
+// Defaults, in one place so the call sites, the startup check and the boot log
+// can never disagree about which model is actually in use.
+//
+//   FAST    - extraction and classification: high frequency, bounded output,
+//             nobody reads it directly. Cheapest current model.
+//   ADVISOR - the paste-ready prompt a developer reads. Rare, and it is the product.
+//
+// Read lazily (functions, not constants) so server/env.js can populate
+// process.env before the first call.
+export const DEFAULT_FAST_MODEL = "claude-haiku-5-5";
+export const DEFAULT_ADVISOR_MODEL = "claude-opus-5-5";
+
+export const classifyModel = () =>
+  process.env.AHEAD_CLASSIFY_MODEL || process.env.AHEAD_MODEL || DEFAULT_FAST_MODEL;
+export const extractModel = () =>
+  process.env.AHEAD_EXTRACT_MODEL || process.env.AHEAD_MODEL || DEFAULT_FAST_MODEL;
+export const advisorModel = () =>
+  process.env.AHEAD_ADVISOR_MODEL || process.env.AHEAD_MODEL || DEFAULT_ADVISOR_MODEL;
+
 // Models that take `thinking: {type: "adaptive"}` and `output_config.effort`.
 const ADAPTIVE = [
+  /^claude-haiku-5/,
   /^claude-fable-/,
   /^claude-mythos-/,
   /^claude-opus-5/,

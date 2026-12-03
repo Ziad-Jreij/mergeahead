@@ -16,7 +16,7 @@
 
 import { randomBytes } from "crypto";
 import { recordOk, recordError } from "./aiStatus.js";
-import { requestShape } from "./model.js";
+import { requestShape, advisorModel } from "./model.js";
 
 // The advisor is the LOW-FREQUENCY, HIGH-VALUE call: one per file-conflict,
 // deduped by taskKey, so a busy day is tens of calls — not thousands. Its
@@ -24,9 +24,7 @@ import { requestShape } from "./model.js";
 // reads. That makes it the right place to keep an expensive model, even while
 // classification (server/conflicts.js) runs on a cheap one. See PRODUCTION.md §3.
 //
-// Read lazily so server/env.js can populate process.env before first use.
-const advisorModel = () =>
-  process.env.AHEAD_ADVISOR_MODEL || process.env.AHEAD_MODEL || "claude-opus-5";
+// The default lives in server/model.js (advisorModel).
 
 const REQUEST_TIMEOUT_MS = Number(process.env.AHEAD_REQUEST_TIMEOUT_MS || 45000);
 

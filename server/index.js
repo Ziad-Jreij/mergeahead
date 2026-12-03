@@ -13,6 +13,7 @@ import { proposeTask, proposeAdvisories, taskKey } from "./advisor.js";
 import { summary as aiSummary, banner as aiBanner } from "./aiStatus.js";
 import * as store from "./store.js";
 import { extractAll } from "./contracts.js";
+import { classifyModel, advisorModel, requestShape } from "./model.js";
 import { createRegistry, upsert as registryUpsert, remove as registryRemove, summary as registrySummary } from "./registry.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -614,11 +615,15 @@ reaper.unref?.();
 // One cheap call; failure is reported and the server still starts (degraded).
 async function verifyApiKey() {
   if (!process.env.ANTHROPIC_API_KEY) return;
-  const model = process.env.AHEAD_CLASSIFY_MODEL || process.env.AHEAD_MODEL || "claude-haiku-4-5";
+  const model = classifyModel();
   try {
     const { default: Anthropic } = await import("@anthropic-ai/sdk");
+    // Same request SHAPE as the real calls (thinking/effort where the model
+    // takes them). A bare ping used to pass while every real call 400'd on a
+    // parameter the model rejects, so the log said ON and the AI never ran.
     await new Anthropic().messages.create(
-      { model, max_tokens: 4, messages: [{ role: "user", content: "ok" }] },
+      { model, max_tokens: 1024, ...requestShape(model, { effort: "low" }),
+        messages: [{ role: "user", content: "Reply with: ok" }] },
       { timeout: 15000 }
     );
     console.log(`[ahead] Anthropic API reachable (${model}) — semantic conflicts + advisor: ON`);
@@ -653,8 +658,7 @@ httpServer.listen(PORT, () => {
   console.log(`Ahead sync server on http://localhost:${PORT}`);
   console.log(`[ahead] shared-token auth: ${SHARED_TOKEN ? "on" : "OFF (do not expose this port)"}`);
   console.log(
-    `[ahead] models — classify: ${process.env.AHEAD_CLASSIFY_MODEL || process.env.AHEAD_MODEL || "claude-haiku-4-5"}` +
-    ` · advisor: ${process.env.AHEAD_ADVISOR_MODEL || process.env.AHEAD_MODEL || "claude-opus-5"}`
+    `[ahead] models — classify: ${classifyModel()} · advisor: ${advisorModel()}`
   );
   if (!process.env.ANTHROPIC_API_KEY) {
     console.log("[ahead] no ANTHROPIC_API_KEY — heuristic conflicts + fallback tasks");

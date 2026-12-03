@@ -18,11 +18,14 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",
-    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "chokidar": "^4.0.3",
-    "express": "^5.1.0",
-    "socket.io": "^4.8.1",
-    "socket.io-client": "^4.8.1",
-    "zod": "^4.4.3"
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
   }
 }
