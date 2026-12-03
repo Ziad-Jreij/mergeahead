@@ -686,6 +686,21 @@ async function preEditHookCase() {
 
   // --- the case the product exists for ---
   const warned = runHook(edit("return session.user.email"));
+
+  // Cursor's edit_file sends a code_edit that cannot be placed on lines; its
+  // text is still checked for contracts in flight.
+  const viaCursor = execFileSync("bash", ["hooks/cursor/pre-tool-use.sh"], {
+    input: JSON.stringify({
+      conversation_id: "c", hook_event_name: "preToolUse", tool_name: "Write", workspace_roots: [repo],
+      tool_input: { file_path: `${repo}/api/admin.py`, code_edit: "return session.user.email" },
+    }),
+    env,
+    encoding: "utf8",
+  });
+  assert(
+    /Session\.user/.test(JSON.parse(viaCursor || "{}").agent_message || ""),
+    "a Cursor edit that cannot be placed on lines is still checked for contracts"
+  );
   assert(warned, "hook warns when an edit depends on a contract in flight");
   assert(
     warned.hookSpecificOutput.additionalContext.includes("Session.user"),

@@ -155,7 +155,7 @@ async function pathsCase() {
   const names = changes.map((c) => c.file).sort();
   assert(JSON.stringify(names) === JSON.stringify(["café.py", "dir b/file.py", "logo.bin", 'say "hi".py'].sort()), "non-ASCII, quoted and ' b/' paths keep their real names: " + JSON.stringify(names));
   const bin = changes.find((c) => c.file === "logo.bin");
-  assert(bin.binary === true, "a changed binary file is marked binary");
+  assert(bin.binary === true && bin.summary === "binary file changed", "a changed binary file is marked binary, with a summary that says so");
   const other = [{ file: "logo.bin", hunks: [], binary: true }];
   assert(classifyPair("a", [bin], "b", other)[0].level === "hard", "two agents changing the same binary file is a hard collision");
 }

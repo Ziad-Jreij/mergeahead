@@ -112,7 +112,7 @@ export function parseDiff(diffText, { maxPatchChars = MAX_PATCH_CHARS } = {}) {
   if (current) changes.push(current);
 
   for (const c of changes) {
-    c.summary = `${c.hunks.length} hunk(s) changed`;
+    c.summary = c.binary ? "binary file changed" : `${c.hunks.length} hunk(s) changed`;
     // `patch` is additive: the heuristic and the dashboard ignore it, the
     // semantic classifier in server/conflicts.js reads it when present.
     c.patch = c.patchLines.join("\n").slice(0, maxPatchChars);

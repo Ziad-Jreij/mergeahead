@@ -105,6 +105,40 @@ async function initCase() {
   assert(none.status === 0 && !existsSync(join(TMP, "no-cursor")), "removing from an agent that was never set up creates nothing");
 }
 
+async function bitsCase() {
+  // A binary collision reads as one, without a dangling "at ".
+  const { renderOverlap } = await import("../hooks/overlap.js");
+  const r = renderOverlap({ file: "logo.png", hard: true, others: [{ username: "a", binary: true, hunks: [], hard: true, excerpt: null }] });
+  assert(!/ at ,| at $/.test(r.reason) && /logo\.png, and this edit overlaps/.test(r.reason) && /binary file/.test(r.context), "a binary collision is described without an empty line range");
+
+  // `ahead mcp --cwd=<dir>` as well as `--cwd <dir>`.
+  const repo = join(TMP, "cwd-repo");
+  mkdirSync(repo, { recursive: true });
+  spawnSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  for (const form of [["--cwd=" + repo], ["--cwd", repo]]) {
+    const p = spawn(process.execPath, [join(ROOT, "bin/ahead.js"), "mcp", ...form], { cwd: TMP, stdio: ["pipe", "ignore", "pipe"] });
+    let err = "";
+    p.stderr.on("data", (d) => (err += d));
+    await new Promise((res) => { const t = setInterval(() => { if (err.includes("[ahead-mcp]")) { clearInterval(t); res(); } }, 50); });
+    p.kill();
+    assert(/\[ahead-mcp\] main @ cwd-repo /.test(err), `ahead mcp ${form.join(" ").replace(repo, "<dir>")} uses that folder: ${err.trim().split("\n")[0]}`);
+  }
+
+  // `ahead debug on`: one valid JSON line per hook call, whatever the input
+  // looks like and wherever the hook runs.
+  const cache = join(TMP, "debug-cache");
+  mkdirSync(join(cache, "ahead"), { recursive: true });
+  writeFileSync(join(cache, "ahead", "debug"), "");
+  const odd = join(TMP, 'dir "with" quotes');
+  mkdirSync(odd, { recursive: true });
+  const pretty = JSON.stringify({ tool_name: "Write", tool_input: { file_path: "/x/a.py", content: "a\nb" } }, null, 2);
+  spawnSync("bash", [join(ROOT, "hooks/cursor/pre-tool-use.sh")], { cwd: odd, input: pretty, env: { ...process.env, AHEAD_CACHE_DIR: cache } });
+  const lines = readFileSync(join(cache, "ahead", "hook-debug.jsonl"), "utf8").trim().split("\n");
+  let parsed = null;
+  try { parsed = JSON.parse(lines[0]); } catch {}
+  assert(lines.length === 1 && parsed?.agent === "cursor" && parsed.input.tool_input.file_path === "/x/a.py" && parsed.pwd.includes('"with"'), "debug capture writes exactly one valid JSON line, even for pretty-printed input in a quoted folder");
+}
+
 async function mirrorCase() {
   process.env.AHEAD_CACHE_DIR = join(TMP, "cache");
   const { write, read, mirrorDir } = await import("../connector/mirror.js");
@@ -118,12 +152,16 @@ async function mirrorCase() {
   const state = JSON.parse(readFileSync(file, "utf8"));
   writeFileSync(file, JSON.stringify({ ...state, pid: dead.pid }));
   assert(read("/tmp/ahead-agents-mirror") === null, "a mirror left by a dead connector is ignored");
+  const { clear } = await import("../connector/mirror.js");
+  clear("/tmp/ahead-agents-mirror");
+  assert(!existsSync(join(mirrorDir("/tmp/ahead-agents-mirror"), "root")) && !existsSync(file), "clearing a mirror removes its state and its worktree path");
 }
 
 async function main() {
   try {
     await adapterCase();
     await initCase();
+    await bitsCase();
     await mirrorCase();
     console.log(`\n✓ agents: ${passed} checks passed`);
     rmSync(TMP, { recursive: true, force: true });

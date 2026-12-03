@@ -175,7 +175,14 @@ function excerptOf(row) {
 export function renderOverlap(ov) {
   const parts = [];
   for (const o of ov.others) {
-    const where = o.untracked ? "is creating this file too" : `has uncommitted changes at ${spanOf(o.hunks)}`;
+    const span = spanOf(o.hunks || []);
+    const where = o.untracked
+      ? "is creating this file too"
+      : o.binary
+      ? "has changed this binary file"
+      : span
+      ? `has uncommitted changes at ${span}`
+      : "has uncommitted changes in it";
     const branch = o.branch ? ` (branch \`${o.branch}\`)` : "";
     let line = `- Agent \`${o.username}\`${branch} ${where}`;
     line += o.hard
@@ -201,7 +208,9 @@ export function renderOverlap(ov) {
   if (ov.hard) {
     const who = ov.others.filter((o) => o.hard);
     const names = who.map((o) => `"${o.username}"`).join(" and ");
-    const at = who.length === 1 && !who[0].untracked ? ` at ${spanOf(who[0].hunks)}` : "";
+    // A binary change (or one with no line ranges) has no "at lines ...".
+    const span = who.length === 1 && !who[0].untracked ? spanOf(who[0].hunks || []) : "";
+    const at = span ? ` at ${span}` : "";
     reason =
       `Merge Ahead: agent ${names} has uncommitted changes in ${ov.file}${at}, and this edit overlaps them. ` +
       `Allowing both means a merge conflict later.`;

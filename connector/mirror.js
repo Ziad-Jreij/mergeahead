@@ -140,11 +140,12 @@ export function write(repoPath, snapshot, { me } = {}) {
 }
 
 // The connector is stopping: nothing it says is current any more. Remove what
-// the hooks read (the event log and seen-notes stay), or every edit after
+// the hooks read, `root` included so the gate stops scanning a worktree that
+// may be gone (the event log and seen-notes stay), or every edit after
 // `ahead up` stops keeps being warned about work that may since have landed.
 export function clear(repoPath) {
   const dir = mirrorDir(repoPath);
-  for (const f of ["state.json", "files.txt", "symbols.txt"]) {
+  for (const f of ["state.json", "files.txt", "symbols.txt", "root"]) {
     try { rmSync(join(dir, f), { force: true }); } catch {}
   }
 }

@@ -54,7 +54,9 @@ function textOf(toolName, input) {
     return input.edits.flatMap((e) => [e?.new_string, e?.old_string]).filter(Boolean).map(String).join("\n");
   }
   if (toolName === "NotebookEdit") return String(input.new_source || "");
-  return "";
+  // An edit an adapter could not place on lines (Cursor's code_edit) still
+  // carries its new text: check that for contracts in flight.
+  return String(input.new_string || input.content || "");
 }
 
 function render(hits) {

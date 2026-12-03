@@ -43,10 +43,11 @@ import { existsSync } from "fs";
 // editor reports, then to our own working directory.
 const argv = process.argv.slice(2);
 let cwdArg = null;
-const at = argv.indexOf("--cwd");
+const at = argv.findIndex((a) => a === "--cwd" || a.startsWith("--cwd="));
 if (at !== -1) {
-  cwdArg = argv[at + 1];
-  argv.splice(at, 2);
+  const joined = argv[at].startsWith("--cwd=");
+  cwdArg = joined ? argv[at].slice("--cwd=".length) : argv[at + 1];
+  argv.splice(at, joined ? 1 : 2);
 }
 const [usernameArg, repoIdArg, serverArg] = argv;
 const startDir = [cwdArg, ...String(process.env.WORKSPACE_FOLDER_PATHS || "").split(/[,;]/), process.cwd()]

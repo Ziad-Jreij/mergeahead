@@ -48,10 +48,18 @@ ARG1="${1:-}"
 # `ahead debug on`: keep a copy of what the agent sent, to check an agent's
 # real hook format (Cursor's is not fully documented). Off by default; the
 # copy stays on this machine.
+# Node builds the line, so pretty-printed input or a quote in $PWD still makes
+# exactly one valid JSON line. Debugging only: the normal path never starts Node.
 if [ -e "$CACHE/ahead/debug" ]; then
   INPUT=$(cat)
-  printf '{"agent":"%s","pwd":"%s","input":%s}\n' "${AHEAD_AGENT:-claude}" "$PWD" "${INPUT:-null}" \
-    >> "$CACHE/ahead/hook-debug.jsonl" 2> /dev/null
+  if command -v node > /dev/null 2>&1; then
+    printf '%s' "$INPUT" | AHEAD_DEBUG_LOG="$CACHE/ahead/hook-debug.jsonl" node -e '
+      let raw = ""; process.stdin.on("data", (d) => (raw += d)).on("end", () => {
+        let input; try { input = JSON.parse(raw); } catch { input = raw; }
+        const line = { at: new Date().toISOString(), agent: process.env.AHEAD_AGENT || "claude", pwd: process.cwd(), input };
+        try { require("fs").appendFileSync(process.env.AHEAD_DEBUG_LOG, JSON.stringify(line) + "\n"); } catch {}
+      });' 2> /dev/null
+  fi
 fi
 
 # No connector running anywhere: the common case for an install whose

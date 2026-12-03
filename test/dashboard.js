@@ -657,19 +657,21 @@ async function main() {
     closeAll();
   });
 
-  await kase("F6", "narrow window (390x844): no sideways scroll, cards readable", async () => {
+  // The dashboard is local, so this is not about phones: it is the window
+  // beside the agents (half a laptop screen, an editor's built-in browser).
+  await kase("F6", "narrow window or split pane (520 px): no sideways scroll, cards readable", async () => {
     const a = await mk("f6", "sso"), b = await mk("f6", "billing");
     a.send([ch("src/auth.py", [[1, 5]]), ch("src/very/deep/path/to/a/file.py")]);
     b.send([ch("src/auth.py", [[3, 4]])]);
-    await page.viewport(390, 844);
+    await page.viewport(520, 800);
     await page.goto(url("f6"));
     await page.waitFor(`document.querySelectorAll("#files .node-file").length === 2`);
     const ok = await page.eval(noHorizontalOverflow);
     const w = await page.eval(`Math.min(...[...document.querySelectorAll("#files .node-file, #people .node-person")].map((e) => e.getBoundingClientRect().width))`);
     if (OUT) await page.shot("F6-narrow");
     await page.viewport(1440, 900);
-    check(ok, "page scrolls sideways at 390px");
-    check(w >= 120, `a card is only ${Math.round(w)}px wide`);
+    check(ok, "page scrolls sideways at 520px");
+    check(w >= 300, `a card is only ${Math.round(w)}px wide`);
     closeAll();
   });
 
