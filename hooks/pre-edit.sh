@@ -43,6 +43,22 @@ else
 fi
 
 CACHE="${AHEAD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}"
+ARG1="${1:-}"
+
+# `ahead debug on`: keep a copy of what the agent sent, to check an agent's
+# real hook format (Cursor's is not fully documented). Off by default; the
+# copy stays on this machine.
+if [ -e "$CACHE/ahead/debug" ]; then
+  INPUT=$(cat)
+  printf '{"agent":"%s","pwd":"%s","input":%s}\n' "${AHEAD_AGENT:-claude}" "$PWD" "${INPUT:-null}" \
+    >> "$CACHE/ahead/hook-debug.jsonl" 2> /dev/null
+fi
+
+# No connector running anywhere: the common case for an install whose
+# `ahead up` isn't running. One glob, no process started.
+set -- "$CACHE"/ahead/*/state.json
+[ -e "$1" ] || exit 0
+
 REPO=""
 DIR=""
 use_mirror() {
@@ -52,9 +68,34 @@ use_mirror() {
   [ -f "$d/state.json" ] || return 1
   REPO="$1"; DIR="$d"
 }
-use_mirror "$PWD" || use_mirror "${1:-}" \
-  || use_mirror "$(pwd -P 2> /dev/null)" \
-  || { [ -n "${1:-}" ] && use_mirror "$(cd "$1" 2> /dev/null && pwd -P)"; } || true
+
+[ -n "${INPUT+x}" ] || INPUT=$(cat)
+
+# Which worktree is this edit in? The edited file's absolute path says so
+# directly: use the watched worktree it starts with (longest wins, since
+# worktrees nest). One file read and one hash, whatever directory the agent
+# started the hook in (Cursor's hooks run from the workspace).
+BEST=""
+while IFS= read -r ROOT; do
+  [ -n "$ROOT" ] || continue
+  case "$INPUT" in
+    *"\"$ROOT/"*) [ ${#ROOT} -gt ${#BEST} ] && BEST="$ROOT" ;;
+  esac
+done < <(cat "$CACHE"/ahead/*/root 2> /dev/null)
+[ -n "$BEST" ] && use_mirror "$BEST"
+
+# Otherwise (a relative path, or a path through a symlink the mirror stores
+# resolved): the session's own directory, then ${CLAUDE_PROJECT_DIR} as $1,
+# each also with symlinks resolved. Each distinct path is hashed once.
+if [ -z "$DIR" ]; then
+  TRIED=""
+  for CAND in "$PWD" "$ARG1" "$(pwd -P 2> /dev/null)" "$( [ -n "$ARG1" ] && cd "$ARG1" 2> /dev/null && pwd -P)"; do
+    [ -n "$CAND" ] || continue
+    case "$TRIED" in *"|$CAND|"*) continue ;; esac
+    TRIED="$TRIED|$CAND|"
+    use_mirror "$CAND" && break
+  done
+fi
 
 # No connector for this tree. Silence is correct.
 [ -n "$DIR" ] || exit 0
@@ -64,8 +105,6 @@ FILES="$DIR/files.txt"
 
 # Nothing in flight anywhere: no contracts, no other agent's files.
 [ -s "$SYMBOLS" ] || [ -s "$FILES" ] || exit 0
-
-INPUT=$(cat)
 
 # The gates. Fixed-string so nothing is treated as a pattern.
 #   symbols - CASE-INSENSITIVE, because code refers to `Session.user` as

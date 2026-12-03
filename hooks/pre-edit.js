@@ -25,6 +25,7 @@ import { readFileSync, writeFileSync, renameSync } from "fs";
 import { join } from "path";
 import { fromEntries, match } from "../server/registry.js";
 import { append, excerpt } from "../connector/eventlog.js";
+import { agentFrom, normalizePreEdit, renderPreEdit } from "./agents.js";
 
 const MAX_SHOWN = 3;
 
@@ -123,6 +124,10 @@ async function main() {
   } catch {
     return; // malformed input is not our problem to report
   }
+  // Cursor (and any other adapted agent) arrives in Claude Code's shape.
+  const agent = agentFrom();
+  payload = normalizePreEdit(agent, payload);
+  if (!payload) return;
 
   const repo = process.argv[2] || payload.cwd || process.cwd();
   const state = read(repo);
@@ -180,19 +185,8 @@ async function main() {
     }
   }
 
-  if (!sections.length) return;
-
-  const out = {
-    hookEventName: "PreToolUse",
-    // The context has to live INSIDE hookSpecificOutput - at the top level
-    // Claude Code ignores it, which is how every warning used to be dropped.
-    additionalContext: sections.join("\n\n"),
-  };
-  if (ask) {
-    out.permissionDecision = "ask";
-    out.permissionDecisionReason = ask;
-  }
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
+  const out = renderPreEdit(agent, { context: sections.join("\n\n"), ask });
+  if (out) process.stdout.write(out);
 }
 
 main().catch(() => {

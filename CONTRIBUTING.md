@@ -11,10 +11,16 @@ cd mergeahead
 npm install
 npm test          # all offline suites; must pass before you open a PR
 npm run test:dashboard   # if you touched the dashboard (needs Chrome or Chromium)
+```
+
+Supporting another coding agent is a small adapter plus an installer; the steps are in
+[docs/agents.md](docs/agents.md#adding-an-agent).
+
+```bash
 npm run demo      # see agent mode working on a realistic repo
 ```
 
-Requirements: Node 20+ and git. Claude Code is only needed to try the hooks by hand.
+Requirements: Node 20+ and git. Claude Code or Cursor is only needed to try the hooks by hand.
 
 ## The one rule
 

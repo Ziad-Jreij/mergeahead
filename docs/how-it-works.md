@@ -96,10 +96,17 @@ Every connector writes what its worktree needs to know into
 |---|---|---|
 | `files.txt` | paths other agents are changing | the pre-edit shell gate |
 | `symbols.txt` | contract symbols in flight (team mode) | the pre-edit shell gate |
-| `state.json` | everything else: who, which lines, diff excerpts | the slow path, the briefing |
+| `state.json` | everything else: who, which lines, diff excerpts, and the connector's pid | the slow path, the briefing |
+| `root` | the worktree this mirror belongs to | the gate, for hooks not run inside it (Cursor) |
 | `seen.json`, `events.jsonl` | which notes were already given; a local log | the hooks |
 
-**`hooks/pre-edit.sh`** runs before every Edit/Write. It greps the raw tool input
+A connector removes `state.json` and the gate files when it stops, and the hooks
+ignore a `state.json` whose connector process is gone (killed, crashed). Stale data
+never produces a warning, let alone a question.
+
+**`hooks/pre-edit.sh`** runs before every Edit/Write. It exits at once when no
+connector is running anywhere, finds this worktree's mirror (from its working
+directory, or else from the path of the file being edited), greps the raw tool input
 against the two gate files and exits in a few milliseconds when nothing matches,
 which is nearly always. Only on a match does it start Node (`pre-edit.js`):
 
@@ -114,6 +121,11 @@ which is nearly always. Only on a match does it start Node (`pre-edit.js`):
 - Contract hits (team mode) are added as advisory context.
 
 **`hooks/session-start.sh`** injects a briefing of what the other agents are changing.
+
+**Other agents** call the same scripts through a wrapper (`hooks/cursor/`) that sets
+`AHEAD_AGENT`. [`hooks/agents.js`](../hooks/agents.js) translates that agent's input
+into the shape above and the verdict back into its format: for Cursor, `permission`
+with `agent_message` and `user_message`. See [agents.md](agents.md).
 
 Both hooks exit 0 on every path, including errors. A coordination tool must never be
 the reason someone can't edit their own file.
@@ -138,8 +150,10 @@ separate branches it was the noisy signal ([design notes](design/roadmap.md)).
 ### MCP server (`connector/mcp.js`)
 
 A stdio MCP server that joins the room as a read-only viewer. Started with no
-arguments (`ahead mcp`), it detects its worktree from its working directory and uses
-the same name `ahead up` gave it. Tools:
+arguments (`ahead mcp`), it detects its worktree from its working directory (or from
+`--cwd <dir>`, for editors that start MCP servers elsewhere) and uses the same name
+`ahead up` gave it. An absolute path in a tool call that lies in another watched
+worktree is answered for that worktree's agent. Tools:
 
 | Tool | Returns |
 |---|---|
@@ -200,5 +214,5 @@ participants with the same name merge into one, so `ahead up` makes names unique
 | Server state (tasks, chat) | `.git/ahead-state.json` in agent mode; `.ahead-state.json` next to the server in team mode |
 | `ahead up` logs | `.git/ahead-logs/<worktree>.log` |
 | Hook mirror and local log | `~/.cache/ahead/` (`AHEAD_CACHE_DIR` / `XDG_CACHE_HOME` respected) |
-| Hooks | your Claude Code settings, via `ahead init` (backup kept as `*.ahead-backup`) |
+| Hooks and MCP config | each agent's own config, only via `ahead init [--agent …]` (backup kept as `*.ahead-backup`): `~/.claude/settings.json`, `~/.cursor/hooks.json` + `mcp.json`, `~/.codex/config.toml` + `AGENTS.md` |
 | Your working tree | nothing, ever |

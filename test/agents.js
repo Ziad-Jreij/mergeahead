@@ -1,0 +1,138 @@
+// Agent integrations, offline: the per-agent adapters (hooks/agents.js), what
+// `ahead init --agent ...` writes and removes (bin/setup.js), and the mirror's
+// liveness check. The hooks themselves run end to end, Cursor included, in
+// test/agent-mode.js against a real `ahead up`.
+
+import { spawnSync, spawn } from "child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+
+const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+const TMP = mkdtempSync(join(tmpdir(), "ahead-agents-"));
+let passed = 0;
+class CheckFailed extends Error {}
+function assert(cond, label) {
+  if (!cond) {
+    console.error(`✗ ${label}`);
+    throw new CheckFailed(label);
+  }
+  passed++;
+  console.log(`✓ ${label}`);
+}
+
+async function adapterCase() {
+  const { normalizePreEdit, renderPreEdit, renderSessionStart, sessionDir, agentFrom } = await import("../hooks/agents.js");
+
+  assert(agentFrom({}) === "claude" && agentFrom({ AHEAD_AGENT: "Cursor" }) === "cursor" && agentFrom({ AHEAD_AGENT: "nope" }) === "claude", "the agent comes from AHEAD_AGENT, defaulting to Claude Code");
+
+  const claude = { tool_name: "Edit", tool_input: { file_path: "/r/a.py", old_string: "x", new_string: "y" } };
+  assert(normalizePreEdit("claude", claude) === claude, "Claude Code input passes through unchanged");
+
+  const base = { conversation_id: "c", hook_event_name: "preToolUse", tool_name: "Write", workspace_roots: ["/repo"] };
+  const n = (input, extra = {}) => normalizePreEdit("cursor", { ...base, ...extra, tool_input: input });
+  const e = n({ file_path: "/repo/a.py", old_string: "x", new_string: "y" });
+  assert(e.tool_name === "Edit" && e.tool_input.old_string === "x" && e.session_id === "c", "Cursor old_string/new_string reads as an Edit");
+  assert(n({ filePath: "/repo/a.py", oldString: "x", newString: "y" }).tool_name === "Edit", "Cursor camelCase fields are read too");
+  const w = n({ path: "src/a.py", contents: "all" });
+  assert(w.tool_name === "Write" && w.tool_input.file_path === "/repo/src/a.py", "Cursor contents reads as a Write; a relative path resolves against the workspace");
+  assert(n({ target_file: "/repo/a.py", edits: [{ old_string: "a", new_string: "b" }] }).tool_name === "MultiEdit", "Cursor edits[] reads as a MultiEdit");
+  const u = n({ file_path: "/repo/a.py", code_edit: "new code" });
+  assert(u.tool_name === "Unknown" && u.tool_input.new_string === "new code", "a Cursor edit without old text is kept unplaced, with its new text for the contract check");
+  assert(normalizePreEdit("cursor", { ...base, tool_input: JSON.stringify({ file_path: "/repo/a.py", content: "x" }) }).tool_name === "Write", "a Cursor tool_input sent as a JSON string is parsed");
+  for (const tool of ["Read", "Shell", "Grep", "MCP:search"]) {
+    assert(normalizePreEdit("cursor", { ...base, tool_name: tool, tool_input: { file_path: "/repo/a.py" } }) === null, `Cursor ${tool} is not treated as an edit`);
+  }
+
+  const askC = JSON.parse(renderPreEdit("cursor", { context: "ctx", ask: "why" }));
+  assert(askC.permission === "ask" && askC.agent_message === "ctx" && askC.user_message === "why", "Cursor output: ask, with a message for the agent and one for the user");
+  const noteC = JSON.parse(renderPreEdit("cursor", { context: "ctx" }));
+  assert(noteC.permission === "allow" && noteC.agent_message === "ctx" && !noteC.user_message, "Cursor output: a note allows the edit");
+  for (const agent of ["claude", "cursor"]) {
+    assert(!/deny/.test(renderPreEdit(agent, { context: "c", ask: "a" })), `${agent} output never denies`);
+    assert(renderPreEdit(agent, {}) === null, `${agent}: nothing to say, no output`);
+  }
+  const askK = JSON.parse(renderPreEdit("claude", { context: "ctx", ask: "why" })).hookSpecificOutput;
+  assert(askK.permissionDecision === "ask" && askK.additionalContext === "ctx", "Claude Code output is unchanged");
+  assert(JSON.parse(renderSessionStart("cursor", "brief")).additional_context === "brief", "Cursor session briefing uses additional_context");
+  assert(sessionDir("cursor", { workspace_roots: ["/w"] }) === "/w" && sessionDir("claude", { cwd: "/c" }) === "/c", "the session directory comes from each agent's own field");
+}
+
+function cli(args, env = {}) {
+  return spawnSync(process.execPath, [join(ROOT, "bin/ahead.js"), ...args], {
+    encoding: "utf8",
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(TMP, "claude"), AHEAD_CURSOR_HOME: join(TMP, "cursor"), CODEX_HOME: join(TMP, "codex"), ...env },
+  });
+}
+
+async function initCase() {
+  // Cursor: keeps what is there, installs once however often it runs.
+  mkdirSync(join(TMP, "cursor"), { recursive: true });
+  const theirs = { version: 1, hooks: { stop: [{ command: "/their/stop.sh" }] } };
+  writeFileSync(join(TMP, "cursor/hooks.json"), JSON.stringify(theirs));
+  writeFileSync(join(TMP, "cursor/mcp.json"), JSON.stringify({ mcpServers: { other: { command: "x" } } }));
+  cli(["init", "--agent", "cursor"]);
+  const r = cli(["init", "--agent", "cursor"]);
+  assert(r.status === 0, "ahead init --agent cursor succeeds");
+  const hooks = JSON.parse(readFileSync(join(TMP, "cursor/hooks.json"), "utf8"));
+  assert(hooks.hooks.preToolUse.length === 1 && hooks.hooks.preToolUse[0].matcher === "Write" && hooks.hooks.preToolUse[0].command.endsWith("hooks/cursor/pre-tool-use.sh"), "Cursor's preToolUse hook is installed once, for writes");
+  assert(hooks.hooks.sessionStart.length === 1 && hooks.hooks.stop[0].command === "/their/stop.sh", "Cursor's sessionStart hook is installed and existing hooks are kept");
+  const mcp = JSON.parse(readFileSync(join(TMP, "cursor/mcp.json"), "utf8"));
+  assert(mcp.mcpServers["merge-ahead"].args.includes("${workspaceFolder}") && mcp.mcpServers.other, "Cursor's MCP server is added with its workspace, others kept");
+  assert(existsSync(join(TMP, "cursor/hooks.json.ahead-backup")), "the previous Cursor config is backed up");
+  cli(["init", "--agent", "cursor", "--remove"]);
+  assert(JSON.stringify(JSON.parse(readFileSync(join(TMP, "cursor/hooks.json"), "utf8"))) === JSON.stringify(theirs), "removing restores Cursor's hooks exactly");
+  assert(!JSON.parse(readFileSync(join(TMP, "cursor/mcp.json"), "utf8")).mcpServers["merge-ahead"], "removing takes out the MCP server");
+
+  // Codex: TOML and AGENTS.md blocks, removed cleanly.
+  mkdirSync(join(TMP, "codex"), { recursive: true });
+  const toml = 'model = "gpt"\n\n[mcp_servers.other]\ncommand = "x"\n';
+  writeFileSync(join(TMP, "codex/config.toml"), toml);
+  cli(["init", "--agent", "codex"]);
+  cli(["init", "--agent", "codex"]);
+  const t = readFileSync(join(TMP, "codex/config.toml"), "utf8");
+  assert((t.match(/\[mcp_servers\.merge-ahead\]/g) || []).length === 1 && t.startsWith(toml.trim()), "Codex's MCP server is added once, after the existing config");
+  assert(/check_files/.test(readFileSync(join(TMP, "codex/AGENTS.md"), "utf8")), "Codex is told to check files before editing");
+  cli(["init", "--agent", "codex", "--remove"]);
+  assert(readFileSync(join(TMP, "codex/config.toml"), "utf8") === toml, "removing restores Codex's config exactly");
+  assert(!existsSync(join(TMP, "codex/AGENTS.md")), "removing deletes an AGENTS.md that only held our block");
+
+  const bad = cli(["init", "--agent", "vim"]);
+  assert(bad.status !== 0 && /docs\/agents\.md/.test(bad.stderr), "an unknown agent points to docs/agents.md");
+  const proj = cli(["init", "--agent", "cursor", "--project"]);
+  assert(proj.status !== 0, "--project is refused for Cursor (its hooks point at this install)");
+  const none = cli(["init", "--agent", "cursor", "--remove"], { AHEAD_CURSOR_HOME: join(TMP, "no-cursor") });
+  assert(none.status === 0 && !existsSync(join(TMP, "no-cursor")), "removing from an agent that was never set up creates nothing");
+}
+
+async function mirrorCase() {
+  process.env.AHEAD_CACHE_DIR = join(TMP, "cache");
+  const { write, read, mirrorDir } = await import("../connector/mirror.js");
+  write("/tmp/ahead-agents-mirror", { repoId: "r", mode: "agents", devs: [] }, { me: "a" });
+  assert(read("/tmp/ahead-agents-mirror") !== null, "a mirror kept by a live process is read");
+  assert(readFileSync(join(mirrorDir("/tmp/ahead-agents-mirror"), "root"), "utf8").trim() === "/tmp/ahead-agents-mirror", "a mirror records its worktree, for hooks run elsewhere");
+  // A connector that was killed (SIGKILL) cannot clear its mirror.
+  const dead = spawn(process.execPath, ["-e", ""]);
+  await new Promise((r) => dead.once("exit", r));
+  const file = join(mirrorDir("/tmp/ahead-agents-mirror"), "state.json");
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...state, pid: dead.pid }));
+  assert(read("/tmp/ahead-agents-mirror") === null, "a mirror left by a dead connector is ignored");
+}
+
+async function main() {
+  try {
+    await adapterCase();
+    await initCase();
+    await mirrorCase();
+    console.log(`\n✓ agents: ${passed} checks passed`);
+    rmSync(TMP, { recursive: true, force: true });
+    process.exit(0);
+  } catch (e) {
+    if (!(e instanceof CheckFailed)) console.error(e.stack || e.message);
+    rmSync(TMP, { recursive: true, force: true });
+    process.exit(1);
+  }
+}
+
+main();

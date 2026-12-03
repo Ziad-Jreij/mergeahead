@@ -33,12 +33,13 @@ auto-applies anything.
   `child_process`, no git. CI fails the build if they do.
 - Connectors only run reading git commands (`diff`, `ls-files`, `rev-parse`,
   `worktree list`, `merge-base`, `branch --merged`, `config --get`).
-- Hooks may return context for the agent, and at most `permissionDecision: "ask"`,
-  which hands the decision to a human. Never `"deny"`, never exit 2. Every error path
-  exits 0 silently. A coordination tool must never be why someone can't edit a file.
+- Hooks may return context for the agent, and at most "ask" (`permissionDecision` in
+  Claude Code, `permission` in Cursor), which hands the decision to a human. Never
+  "deny", in any agent's format; never exit 2. Every error path exits 0 silently. A
+  coordination tool must never be why someone can't edit a file.
 - Merge Ahead writes only to its own places: `.git/ahead-*` (agent mode state and logs),
-  `~/.cache/ahead/` (hook mirror), and Claude Code settings via `ahead init` (with a
-  backup, and `--remove`).
+  `~/.cache/ahead/` (hook mirror), and an agent's own config via `ahead init [--agent]`
+  (Claude Code settings, `~/.cursor`, `~/.codex`; with a backup, and `--remove`).
 
 If a change gives Merge Ahead the ability to act, stop. That is the agent's job, driven by
 a human who chose to.
@@ -46,7 +47,8 @@ a human who chose to.
 ## Map
 
 ```
-bin/ahead.js            CLI: up, init, mcp, connect, server
+bin/ahead.js            CLI: up, init, mcp, debug, connect, server
+bin/setup.js            what `ahead init --agent` writes into each agent's config (pure)
 server/
   index.js              Express + Socket.IO; state per repo room; broadcasts snapshots
   access.js             who may connect: loopback Host, same-origin (pure)
@@ -71,10 +73,13 @@ hooks/
   pre-edit.sh / .js     PreToolUse: shell gate, Node slow path
   overlap.js            agent-mode guard logic (pure apart from reading the edited file)
   session-start.sh/.js  SessionStart briefing
+  agents.js             per-agent input/output adapters (Claude Code, Cursor; pure)
+  cursor/               Cursor wrappers: set AHEAD_AGENT=cursor, call the shared scripts
 dashboard/index.html    single-file UI, no build step
 test/e2e.js             team mode, server, contracts, hooks, MCP (offline)
 test/agent-mode.js      agent mode end to end with real worktrees (offline)
 test/edge-cases.js      collision rules checked against git merge-file; hostile input (offline)
+test/agents.js          agent adapters, `ahead init --agent`, mirror liveness (offline)
 test/dashboard.js       dashboard edge cases in headless Chrome (needs Chrome)
 scripts/                demos (demo-agents.sh is the main one), backtests, load test
 ```
@@ -133,8 +138,9 @@ current model IDs and API usage against Anthropic's docs before changing these.
 
 - ESM, Node 20+, two-space indent. No TypeScript, no bundler, no build step.
 - Pure modules stay pure (`gitDiff`, `privacy`, `worktrees`, `conflicts`' heuristic,
-  `hunks`, `access`, `registry`, `overlap`). Side effects live in the `index.js` files
-  and `bin/`.
+  `hunks`, `access`, `registry`, `overlap`, `hooks/agents`, `bin/setup`). Side effects
+  live in the `index.js` files and `bin/ahead.js`.
+- A new agent is an adapter, not a fork: see "Adding an agent" in `docs/agents.md`.
 - The pre-edit hook's common path must stay in shell and exit in a few milliseconds.
   The gate files must stay a superset of what the slow path can match (see
   `hooks/README.md`).

@@ -337,6 +337,55 @@ async function aheadUpCase() {
     assert(linked("pre-edit.sh", viaLinkEdit)?.permissionDecision === "ask", "the guard works when the worktree is opened through a symlink");
     assert(linked("session-start.sh", { hook_event_name: "SessionStart", cwd: viaLink })?.additionalContext.includes("`billing`"), "the briefing works through a symlink too");
 
+    // Cursor: the same guard in Cursor's hook format, run from OUTSIDE any
+    // worktree (Cursor starts hooks from the workspace): the edited file's
+    // path is what finds the right worktree.
+    const cursor = (script, payload) => {
+      const res = execFileSync("bash", [join(ROOT, "hooks", "cursor", script)], { cwd: base, input: JSON.stringify(payload), env: { ...env, PWD: base, AHEAD_GUARD: "" }, encoding: "utf8" });
+      return res.trim() ? JSON.parse(res) : null;
+    };
+    const cEdit = (input, id, tool = "Write") => ({ conversation_id: id, generation_id: "g", hook_event_name: "preToolUse", tool_name: tool, tool_input: input, workspace_roots: [repo] });
+    const cHard = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), old_string: "def login(user, password):", new_string: "x" }, "c1"));
+    assert(cHard?.permission === "ask" && /billing/.test(cHard.user_message) && /strict=False/.test(cHard.agent_message), "Cursor: an edit on another agent's lines asks, and shows the agent their diff");
+    const cWhole = cursor("pre-tool-use.sh", cEdit({ path: join(search, "src/auth.py"), contents: "x" }, "c2"));
+    assert(cWhole?.permission === "ask", "Cursor: rewriting a whole file another agent is changing asks too");
+    const cSoft = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), old_string: "    user.session = None", new_string: "x" }, "c3"));
+    assert(cSoft?.permission === "allow" && /different part of the file/.test(cSoft.agent_message), "Cursor: an edit elsewhere in the file is a note for the agent, not a question");
+    const cUnplaced = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), code_edit: "# ... existing code ...\nx = 1" }, "c4"));
+    assert(cUnplaced?.permission === "allow", "Cursor: an edit that cannot be placed on lines never asks");
+    assert(cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py") }, "c5", "Read")) === null, "Cursor: reading a file is not an edit");
+    const cBrief = cursor("session-start.sh", { hook_event_name: "sessionStart", conversation_id: "c6", workspace_roots: [search] });
+    assert(cBrief?.additional_context?.includes("`billing`"), "Cursor: a new session starts knowing what billing is changing");
+
+    // One MCP server for several agents (Cursor starts it once, in the main
+    // checkout): an absolute path tells it which agent is asking.
+    const mcp = spawn(process.execPath, [join(ROOT, "bin/ahead.js"), "mcp", "--cwd", repo], { env: { ...env, PORT: "4107" }, stdio: ["pipe", "pipe", "ignore"] });
+    try {
+      const replies = new Map();
+      let buf = "";
+      mcp.stdout.on("data", (d) => {
+        buf += d;
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          try { const m = JSON.parse(buf.slice(0, i)); if (m.id !== undefined) replies.set(m.id, m); } catch {}
+          buf = buf.slice(i + 1);
+        }
+      });
+      const rpc = async (id, method, params) => {
+        mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+        await until(() => replies.has(id), "MCP reply " + id);
+        return replies.get(id);
+      };
+      await rpc(1, "initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+      mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+      const r = JSON.parse((await rpc(2, "tools/call", { name: "check_files", arguments: { files: [join(search, "src/auth.py")] } })).result.content[0].text);
+      assert(r.me === "feature/search" && r.results[0].status === "in use" && r.results[0].others.some((o) => o.who === "billing"), "MCP: an absolute path in another worktree is answered for that worktree's agent");
+      const own = JSON.parse((await rpc(3, "tools/call", { name: "check_files", arguments: { files: [join(billing, "src/billing.py")] } })).result.content[0].text);
+      assert(own.me === "billing" && own.results[0].status === "clear", "MCP: an agent is never told its own file is in use");
+    } finally {
+      mcp.kill();
+    }
+
     writeFileSync(join(search, "src/auth.py"), auth.replace("def login(user, password):", "def login(user, password, remember=False):"));
     await until(() => snap?.conflicts?.some((c) => c.file === "src/auth.py" && c.level === "hard"), "the hard conflict to appear");
     assert(!snap.tasks.some((t) => (t.key || "").startsWith("advice:branch:")), "agent mode gives no 'different branch' advice");
@@ -349,6 +398,12 @@ async function aheadUpCase() {
     assert(true, "a worktree created while ahead up runs is picked up automatically");
 
     viewer.close();
+
+    // Stopping `ahead up` must silence the hooks: what the mirror says is no
+    // longer current. (It used to keep warning, and asking, from stale data.)
+    up.kill("SIGINT");
+    await until(() => read(search) === null, "the mirror to be cleared when ahead up stops", 5000);
+    assert(hook("pre-edit.sh", editAuth("def login(user, password):", "s9")) === null, "after ahead up stops, the hooks say nothing");
   } finally {
     up.kill("SIGINT");
     await sleep(800);

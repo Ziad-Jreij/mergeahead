@@ -25,7 +25,8 @@ an agent, *before* it edits, that another agent is already changing that code �
 asks you when the edit would overlap their lines.
 
 - **Guard before every edit.** Another agent has changes in this file → your agent gets
-  a short note with their diff. The edit overlaps their lines → Claude Code asks *you*.
+  a short note with their diff. The edit overlaps their lines → the editor asks *you*
+  (Claude Code; in Cursor, where the editor supports asking).
 - **Briefing at session start.** A new agent starts knowing what the others are changing.
 - **Live dashboard and terminal feed.** Who is touching what, and every collision as it appears.
 - **An MCP tool** (`check_files`) so an agent can check its whole plan up front.
@@ -35,8 +36,9 @@ agent. It reports; you and your agents decide.
 
 ## Quick start
 
-Requirements: Node 20+, git, and [Claude Code](https://code.claude.com) for the hooks
-(the dashboard works with any agent).
+Requirements: Node 20+ and git. The pre-edit guard runs in **Claude Code** and
+**Cursor**; Codex and any other MCP-capable agent get the `check_files` tool; the
+dashboard works with any agent. Details per agent: [docs/agents.md](docs/agents.md).
 
 The command is `ahead` for short; `mergeahead` works too.
 
@@ -45,11 +47,13 @@ git clone https://github.com/Ziad-Jreij/mergeahead.git
 cd mergeahead && npm install && npm link      # puts `ahead` on your PATH
 
 cd ~/code/your-project
-ahead init        # once: installs the Claude Code hooks (undo: ahead init --remove)
+ahead init        # once, for Claude Code (undo: ahead init --remove)
+ahead init --agent cursor   # or Cursor; --agent codex for Codex
 ahead up          # leave this running
 ```
 
-Then start your agents the usual way, one per worktree:
+Then start your agents the usual way, one per worktree: `claude -w sso` in Claude
+Code, parallel agents in Cursor, or `git worktree add` plus any agent.
 
 ```bash
 claude -w sso          # each in its own terminal
@@ -58,8 +62,8 @@ claude -w discounts
 ```
 
 `ahead up` finds every worktree of the repository — Claude Code's `.claude/worktrees/`,
-sibling worktrees made with `git worktree add`, and the main checkout — and picks up new
-ones as you create them. The dashboard is at the URL it prints.
+Cursor's worktrees, sibling worktrees made with `git worktree add`, and the main
+checkout — and picks up new ones as you create them. The dashboard is at the URL it prints.
 
 **Try it without your own project:** `npm run demo` builds a small shop app with three
 agents mid-task, two of them about to collide, and starts Merge Ahead on it.
@@ -133,7 +137,7 @@ The full walkthrough, with every output, is in [docs/example.md](docs/example.md
                  │ who is changing what     │
                  └────────────┬─────────────┘
                               ▼  written to ~/.cache/ahead (one mirror per worktree)
-            Claude Code hooks read the mirror — no network, ~6 ms per edit
+        the agents' hooks read the mirror — no network, ~6 ms per edit
 ```
 
 1. **One connector per worktree** runs `git diff HEAD` (plus untracked files) whenever
@@ -148,20 +152,16 @@ More detail, including the data shapes and socket events: [docs/how-it-works.md]
 
 ## Works with
 
-| | Dashboard + terminal | Session briefing + pre-edit guard | MCP `check_files` |
-|---|:-:|:-:|:-:|
-| Claude Code | ✅ | ✅ (hooks) | ✅ |
-| Other agents (Cursor, Codex, Gemini CLI, …) | ✅ | — | ✅ if the agent supports MCP |
-| Worktree managers (Conductor, plain `git worktree`, …) | ✅ | ✅ with Claude Code | ✅ |
+| | Dashboard + terminal | Session briefing + pre-edit guard | Asks you on an overlap | MCP `check_files` | Set up with |
+|---|:-:|:-:|:-:|:-:|---|
+| Claude Code | ✅ | ✅ | ✅ | ✅ | `ahead init` |
+| Cursor | ✅ | ✅ | where Cursor enforces "ask"; otherwise both the agent and you are told | ✅ | `ahead init --agent cursor` |
+| Codex CLI | ✅ | — (told to call `check_files`) | — | ✅ | `ahead init --agent codex` |
+| Copilot, Windsurf, Gemini CLI, any MCP client | ✅ | — | — | ✅ | [docs/agents.md](docs/agents.md) |
 
-Merge Ahead only reads git, so it doesn't care what created the worktrees.
-
-To give an agent the MCP tools (`check_files`, `whos_editing`, `current_conflicts`, …),
-register it once; it works out which worktree it is in by itself:
-
-```bash
-claude mcp add --scope user ahead -- ahead mcp
-```
+Merge Ahead only reads git, so it doesn't care what created the worktrees (Claude Code,
+Cursor, Conductor, plain `git worktree`). Each agent's setup, and what it can and can't
+do there, is in [docs/agents.md](docs/agents.md).
 
 ## Configuration
 
@@ -207,11 +207,18 @@ the file being edited, it exits in a few milliseconds without starting Node.
 
 **Will it block my agents?**
 Never on its own. Same file, different lines → a note to the agent, once per session.
-Overlapping lines → Claude Code asks you, and you decide. `--guard warn` turns the
-question into a note.
+Overlapping lines → the editor asks you, and you decide. `--guard warn` turns the
+question into a note. Merge Ahead never returns "deny" in any agent.
+
+**Does it work with Cursor?**
+Yes: `ahead init --agent cursor` installs Cursor hooks and the MCP server. Cursor's hook
+format is less documented than Claude Code's, so the Cursor adapter reads every field
+name seen in the wild; if your Cursor version behaves differently, `ahead debug on`
+records exactly what it sends ([docs/agents.md](docs/agents.md#checking-what-your-agent-sends)).
 
 **How do I remove it?**
-Ctrl-C `ahead up`, and `ahead init --remove`. Nothing else was installed.
+Ctrl-C `ahead up`, and `ahead init --remove` (plus `--agent cursor` / `--agent codex`
+if you set those up). Nothing else was installed.
 
 ## Team mode
 

@@ -32,19 +32,34 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { io } from "socket.io-client";
 import { z } from "zod";
 
-import { detectIdentity } from "./worktrees.js";
+import { detectIdentity, canonicalPath } from "./worktrees.js";
+import { ownerOf } from "../hooks/overlap.js";
 import { relative, isAbsolute, sep } from "path";
+import { existsSync } from "fs";
 
-const [, , usernameArg, repoIdArg, serverArg] = process.argv;
+// --cwd <dir>: where the agent's project is, for editors that start MCP servers
+// somewhere else (Cursor: `--cwd ${workspaceFolder}`). An editor that does not
+// fill the variable in passes it literally; then fall back to the folders the
+// editor reports, then to our own working directory.
+const argv = process.argv.slice(2);
+let cwdArg = null;
+const at = argv.indexOf("--cwd");
+if (at !== -1) {
+  cwdArg = argv[at + 1];
+  argv.splice(at, 2);
+}
+const [usernameArg, repoIdArg, serverArg] = argv;
+const startDir = [cwdArg, ...String(process.env.WORKSPACE_FOLDER_PATHS || "").split(/[,;]/), process.cwd()]
+  .find((d) => d && !d.includes("${") && existsSync(d));
 
 // No arguments: agent mode. Derive "me" and the room from the worktree this
 // process was started in (Claude Code starts MCP servers in the project dir).
 const detected =
-  usernameArg || process.env.AHEAD_USER ? null : await detectIdentity(process.cwd());
+  usernameArg || process.env.AHEAD_USER ? null : await detectIdentity(startDir);
 
 const username = usernameArg || process.env.AHEAD_USER || detected?.name || "anon";
 const repoId = repoIdArg || process.env.AHEAD_REPO || detected?.repoId || "default-repo";
-const myRoot = detected?.path || process.cwd();
+const myRoot = detected?.path || startDir;
 const serverUrl =
   serverArg || process.env.AHEAD_SERVER || `http://127.0.0.1:${process.env.PORT || 4000}`;
 const token = process.env.AHEAD_TOKEN || null;
@@ -145,12 +160,12 @@ server.registerTool(
   },
   async ({ file: raw }) => {
     if (!(await ready())) return offline();
-    const file = toRepoPath(raw);
+    const { file, me } = locate(raw);
     const editors = snapshot.devs
       .filter((d) => d.changes.some((c) => c.file === file))
       .map((d) => ({
         username: d.username,
-        isYou: d.username === username,
+        isYou: d.username === me,
         branch: d.branch,
         hunks: d.changes.find((c) => c.file === file)?.hunks || [],
       }));
@@ -158,14 +173,33 @@ server.registerTool(
   }
 );
 
-// Accept "src/a.py", "./src/a.py" or an absolute path inside this worktree.
-function toRepoPath(file) {
-  let f = String(file).trim();
+// Accept "src/a.py", "./src/a.py" or an absolute path inside any watched worktree.
+// Where a path is, and whose worktree that makes it. An absolute path inside
+// another agent's worktree (one MCP server shared by several Cursor agents,
+// each in its own worktree) speaks for THAT agent: its own changes are not
+// "someone else's", and everyone else's are.
+function locate(raw) {
+  let f = String(raw).trim();
+  let me = username;
   if (isAbsolute(f)) {
-    const rel = relative(myRoot, f);
-    if (!rel.startsWith("..")) f = rel;
+    const roots = Object.fromEntries(
+      (snapshot.devs || []).filter((d) => d.worktree).map((d) => [d.username, d.worktree])
+    );
+    let where = f;
+    let owner = ownerOf(where, roots);
+    if (!owner) {
+      where = canonicalPath(f); // worktree roots are stored with symlinks resolved
+      owner = ownerOf(where, roots);
+    }
+    if (owner) {
+      me = owner.name;
+      f = relative(owner.root, where);
+    } else {
+      const rel = relative(myRoot, f);
+      if (!rel.startsWith("..")) f = rel;
+    }
   }
-  return f.split(sep).join("/").replace(/^\.\//, "");
+  return { file: f.split(sep).join("/").replace(/^\.\//, ""), me };
 }
 
 server.registerTool(
@@ -183,10 +217,12 @@ server.registerTool(
   },
   async ({ files }) => {
     if (!(await ready())) return offline();
+    let asWho = username;
     const results = files.map((raw) => {
-      const file = toRepoPath(raw);
+      const { file, me } = locate(raw);
+      asWho = me;
       const others = snapshot.devs
-        .filter((d) => d.username !== username && d.online !== false)
+        .filter((d) => d.username !== me && d.online !== false)
         .map((d) => ({ d, c: (d.changes || []).find((c) => c.file === file) }))
         .filter((x) => x.c)
         .map(({ d, c }) => ({
@@ -205,7 +241,7 @@ server.registerTool(
       return { file, status: others.length ? "in use" : "clear", others };
     });
     return text({
-      me: username,
+      me: asWho,
       results,
       note: "Merge Ahead is read-only. 'in use' means another agent's uncommitted work - avoid their lines, or tell the user before changing them.",
     });

@@ -22,7 +22,7 @@ import {
   getMergedBranches,
   isPushed,
 } from "./gitDiff.js";
-import { write as writeMirror } from "./mirror.js";
+import { write as writeMirror, clear as clearMirror } from "./mirror.js";
 import { compilePrivate, redact } from "./privacy.js";
 import { readFileSync, existsSync } from "fs";
 import { relative, isAbsolute, join } from "path";
@@ -199,7 +199,9 @@ socket.on("connect", async () => {
 
 // Keep the local mirror current. This is what hooks/pre-edit.sh reads, so it
 // must be written on every snapshot rather than on a timer.
+let stopping = false;
 socket.on("state", (snapshot) => {
+  if (stopping) return; // stop() has cleared the mirror; don't bring it back
   try {
     writeMirror(repoPath, snapshot, { me: username });
   } catch (e) {
@@ -281,8 +283,10 @@ watcher.on("all", schedule);
 console.log(`[ahead] watching ${repoPath}`);
 
 function stop() {
+  stopping = true;
   clearInterval(identityTimer);
   watcher.close();
+  clearMirror(repoPath);
   // Agent mode: `ahead up` stops a connector when its worktree is removed, so
   // that agent is gone for good. Say so, or the server keeps it as "offline"
   // (team-mode semantics: a closed laptop still has work on it) and every other

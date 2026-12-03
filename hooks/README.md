@@ -1,8 +1,10 @@
 # Merge Ahead hooks
 
-How Merge Ahead reaches a coding agent. Two Claude Code hooks read a local mirror that the
+How Merge Ahead reaches a coding agent. Two hooks read a local mirror that the
 connector keeps current. They never touch the network, and they stay silent in any
-repository where Merge Ahead isn't running.
+repository where Merge Ahead isn't running. This page describes them in Claude Code;
+Cursor runs the same scripts through `hooks/cursor/` (see [docs/agents.md](../docs/agents.md)
+for every agent).
 
 ## Install
 
@@ -38,7 +40,9 @@ file it can't parse. What it adds:
 | `PreToolUse` | before every edit | checks this edit against everyone else's work in flight |
 
 Each hook finds its mirror from the session's own directory first, then from
-`${CLAUDE_PROJECT_DIR}`, so it works in `claude -w` worktree sessions.
+`${CLAUDE_PROJECT_DIR}`, so it works in `claude -w` worktree sessions. A hook started
+outside any watched worktree (Cursor's) finds it from the edited file's path instead.
+When no connector is running at all, the gate exits before reading its input.
 
 ## What the pre-edit hook checks
 
@@ -51,7 +55,7 @@ tree's own pending changes, and compares with every other agent's hunks.
 |---|---|
 | Nobody else in the file | silent |
 | Another agent changed other lines of this file | a note for the agent with their diff, once per session per file |
-| This edit overlaps their lines, or a `Write` replaces a file they're changing | `permissionDecision: "ask"`: Claude Code asks the human; the agent gets their diff too |
+| This edit would make git report a merge conflict with their change (same or adjacent lines; see `collide` in `server/hunks.js`), or a `Write` replaces a file they're changing | `permissionDecision: "ask"`: Claude Code asks the human; the agent gets their diff too |
 
 `ahead up --guard warn` (or `AHEAD_GUARD=warn` in the hook's environment) turns the
 question into a note; `--guard off` disables this check.

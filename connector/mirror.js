@@ -28,7 +28,7 @@
 // developer's git status the first time they forget to ignore it. A user-level
 // cache directory keyed by repo path keeps the guarantee intact.
 
-import { writeFileSync, mkdirSync, renameSync, existsSync, readFileSync } from "fs";
+import { writeFileSync, mkdirSync, renameSync, existsSync, readFileSync, rmSync } from "fs";
 import { createHash } from "crypto";
 import { homedir } from "os";
 import { join, resolve } from "path";
@@ -129,8 +129,33 @@ export function write(repoPath, snapshot, { me } = {}) {
   ];
   writeAtomic(join(dir, "files.txt"), paths.length ? paths.join("\n") + "\n" : "");
 
-  writeAtomic(join(dir, "state.json"), JSON.stringify(projected));
+  // The worktree this mirror belongs to, for hooks that do not run inside it
+  // (Cursor): pre-edit.sh finds the mirror whose root appears in the edit's path.
+  writeAtomic(join(dir, "root"), resolve(repoPath) + "\n");
+
+  // Who is keeping this mirror current. A connector that was killed cannot
+  // clear its mirror, so the hook checks this process is still alive.
+  writeAtomic(join(dir, "state.json"), JSON.stringify({ ...projected, pid: process.pid }));
   return { dir, symbolCount: symbols.length };
+}
+
+// The connector is stopping: nothing it says is current any more. Remove what
+// the hooks read (the event log and seen-notes stay), or every edit after
+// `ahead up` stops keeps being warned about work that may since have landed.
+export function clear(repoPath) {
+  const dir = mirrorDir(repoPath);
+  for (const f of ["state.json", "files.txt", "symbols.txt"]) {
+    try { rmSync(join(dir, f), { force: true }); } catch {}
+  }
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM"; // exists, owned by someone else
+  }
 }
 
 // Read side, used by the hook's slow path and by tests.
@@ -138,7 +163,10 @@ export function read(repoPath) {
   const file = join(mirrorDir(repoPath), "state.json");
   if (!existsSync(file)) return null;
   try {
-    return JSON.parse(readFileSync(file, "utf8"));
+    const state = JSON.parse(readFileSync(file, "utf8"));
+    // Left behind by a connector that was killed: stale, so say nothing.
+    if (Number.isInteger(state.pid) && !alive(state.pid)) return null;
+    return state;
   } catch {
     // A corrupt mirror must never break someone's edit. Silence is correct.
     return null;

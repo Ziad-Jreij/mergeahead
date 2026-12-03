@@ -135,7 +135,7 @@ make the `api.py` edit in step 3 look adjacent to `discounts`' change.
 
 ## 5. An agent can check its plan up front
 
-With the MCP server registered (`claude mcp add --scope user ahead -- ahead mcp`), an
+With the MCP server registered (`claude mcp add --scope user merge-ahead -- ahead mcp`), an
 agent can ask about every file it intends to touch before it starts. This is
 `check_files` called from the `ratelimit` worktree, trimmed:
 

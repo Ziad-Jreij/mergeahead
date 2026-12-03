@@ -2,7 +2,7 @@
 // ahead — see collisions between your parallel coding agents before they're commits.
 //
 //   ahead up                 watch every worktree of this repo (agent mode)
-//   ahead init [--project]   install the Claude Code hooks (--remove to undo)
+//   ahead init [--agent claude|cursor|codex] [--project]   let agents see each other (--remove to undo)
 //   ahead mcp                MCP server for an agent (auto-detects its worktree)
 //   ahead connect …          team mode: one connector for one working tree
 //   ahead server             team mode: the sync server on its own
@@ -11,11 +11,12 @@
 // command that writes. See CLAUDE.md, "the read-only boundary".
 
 import { spawn, execFileSync } from "child_process";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
 import { homedir } from "os";
 import { createInterface } from "readline";
+import { AGENTS, claudeSettings, cursorHooks, mcpJson, markedBlock, codexToml, AGENT_INSTRUCTIONS, MCP_NAME } from "./setup.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -50,13 +51,17 @@ ${bold("Agent mode")} (one machine, several agents in git worktrees)
   ahead up [--port 4000] [--guard ask|warn|off] [--verbose]
       Watch every worktree of the current repository. New worktrees are picked
       up automatically. Opens nothing, writes nothing to your repo.
-  ahead init [--project] [--remove]
-      Install the Claude Code hooks that let each agent see the others.
-      Default: your user settings (works in every worktree).
-      --project: this repo's .claude/settings.local.json instead.
-  ahead mcp
-      MCP server for an agent. Register once:
-      claude mcp add --scope user ahead -- node ${join(ROOT, "bin", "ahead.js")} mcp
+  ahead init [--agent claude|cursor|codex] [--project] [--remove]
+      Let each agent see the others. Default: Claude Code, in your user settings.
+      --agent cursor: Cursor's hooks and MCP server (~/.cursor).
+      --agent codex:  Codex's MCP server and instructions (~/.codex).
+      --project: Claude Code only, this repo's .claude/settings.local.json.
+      Other agents (Copilot, Windsurf, Gemini CLI...): docs/agents.md
+  ahead mcp [--cwd <dir>]
+      MCP server for an agent (check_files and more). For Claude Code:
+      claude mcp add --scope user merge-ahead -- node ${join(ROOT, "bin", "ahead.js")} mcp
+  ahead debug on|off
+      Copy the raw input of every pre-edit hook to ~/.cache/ahead/hook-debug.jsonl.
 
 ${bold("Team mode")} (several people, each on their own machine — see docs/team-mode.md)
   ahead server                              sync server (AHEAD_HOST, AHEAD_TOKEN, PORT)
@@ -72,19 +77,21 @@ function git(cwd, args) {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 }
 
-function hooksInstalled(repoRoot) {
-  const files = [
-    join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json"),
-    join(repoRoot, ".claude", "settings.local.json"),
-    join(repoRoot, ".claude", "settings.json"),
-  ];
-  return files.some((f) => {
+// Has any agent been set up to see the others? Only used for a hint.
+function anyAgentSetUp(repoRoot) {
+  const has = (f, needle) => {
     try {
-      return readFileSync(f, "utf8").includes("hooks/pre-edit.sh");
+      return readFileSync(f, "utf8").includes(needle);
     } catch {
       return false;
     }
-  });
+  };
+  return (
+    [join(claudeDir(), "settings.json"), join(repoRoot, ".claude", "settings.local.json"), join(repoRoot, ".claude", "settings.json")]
+      .some((f) => has(f, "hooks/pre-edit.sh")) ||
+    has(join(cursorDir(), "hooks.json"), "hooks/cursor/") ||
+    has(join(codexDir(), "config.toml"), MCP_NAME)
+  );
 }
 
 async function up(flags) {
@@ -189,9 +196,9 @@ async function up(flags) {
     console.log(`${bold("Merge Ahead")} is watching ${bold(n)} worktree${n === 1 ? "" : "s"} of ${bold(repoId)}.`);
     console.log(`  Dashboard   ${cyan(`http://localhost:${port}/?repo=${encodeURIComponent(repoId)}`)}`);
     console.log(`  Guard       ${guard === "ask" ? "asks you when an edit overlaps another agent's lines" : guard === "warn" ? "warns agents, never asks" : "off"}`);
-    if (!hooksInstalled(mainPath)) {
+    if (!anyAgentSetUp(mainPath)) {
       console.log("");
-      console.log(`  ${yellow("!")} Agents can't see each other yet. Run ${bold("ahead init")} once to install the Claude Code hooks.`);
+      console.log(`  ${yellow("!")} Agents can't see each other yet. Run once: ${bold("ahead init")} ${dim("(Claude Code)")}, ${bold("ahead init --agent cursor")} or ${bold("--agent codex")}`);
     }
     if (n < 2) {
       console.log("");
@@ -243,98 +250,122 @@ async function up(flags) {
 // ahead init
 // ---------------------------------------------------------------------------
 
-const HOOK_FILES = ["hooks/pre-edit.sh", "hooks/session-start.sh"];
-const isAheadHook = (h) =>
-  h && typeof h.command === "string" && HOOK_FILES.some((f) => h.command.endsWith(f)) &&
-  (h.command.startsWith(ROOT) || /ahead/i.test(h.command));
+// Each agent's config files, overridable for tests (CLAUDE_CONFIG_DIR and
+// CODEX_HOME are the agents' own variables).
+const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+const cursorDir = () => process.env.AHEAD_CURSOR_HOME || join(homedir(), ".cursor");
+const codexDir = () => process.env.CODEX_HOME || join(homedir(), ".codex");
 
-function stripAhead(settings) {
-  const hooks = settings.hooks || {};
-  for (const event of Object.keys(hooks)) {
-    hooks[event] = (hooks[event] || [])
-      .map((group) => ({ ...group, hooks: (group.hooks || []).filter((h) => !isAheadHook(h)) }))
-      .filter((group) => group.hooks.length);
-    if (!hooks[event].length) delete hooks[event];
+function readJson(file) {
+  if (!existsSync(file)) return {};
+  try {
+    return JSON.parse(readFileSync(file, "utf8") || "{}");
+  } catch (e) {
+    fail(`${file} is not valid JSON (${e.message}). Fix it first; Merge Ahead will not overwrite it.`);
   }
-  if (Object.keys(hooks).length) settings.hooks = hooks;
-  else delete settings.hooks;
-  return settings;
+}
+
+// Back up, then write. With --remove and no file, there is nothing to undo:
+// don't create a file (or a directory) just to write an empty one.
+function save(file, content, { remove }) {
+  if (remove && !existsSync(file)) return false;
+  if (existsSync(file)) copyFileSync(file, `${file}.ahead-backup`);
+  // Removing our block left nothing: the file was only ever ours.
+  if (remove && content === "") {
+    rmSync(file, { force: true });
+    return true;
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, typeof content === "string" ? content : JSON.stringify(content, null, 2) + "\n");
+  return true;
 }
 
 function init(flags) {
-  let target;
-  if (flags.project) {
-    let top;
-    try {
-      top = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
-    } catch {
-      fail("--project needs to run inside a git repository.");
+  const agent = String(flags.agent || "claude").toLowerCase();
+  const remove = Boolean(flags.remove);
+  if (!AGENTS[agent]) {
+    fail(`--agent must be one of: ${Object.keys(AGENTS).join(", ")}. For other agents see docs/agents.md.`);
+  }
+  if (flags.project && agent !== "claude") {
+    fail("--project is only for Claude Code. Cursor and Codex hooks point at this install, so they live in your user config.");
+  }
+  const done = (file, what) => console.log(`${green("✓")} ${remove ? "Removed" : "Installed"} ${what} ${remove ? "from" : "in"} ${file}`);
+  const nothing = (file) => console.log(`${green("✓")} Nothing to remove (${file} does not exist).`);
+
+  if (agent === "claude") {
+    let target;
+    if (flags.project) {
+      let top;
+      try {
+        top = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
+      } catch {
+        fail("--project needs to run inside a git repository.");
+      }
+      target = join(top, ".claude", "settings.local.json");
+    } else {
+      target = join(claudeDir(), "settings.json");
     }
-    target = join(top, ".claude", "settings.local.json");
+    if (!save(target, claudeSettings(readJson(target), ROOT, { remove }), { remove })) return nothing(target);
+    done(target, "Merge Ahead's Claude Code hooks");
+    if (!remove) {
+      console.log(dim("  SessionStart: each agent starts knowing what the others are changing."));
+      console.log(dim("  PreToolUse:   each edit is checked against the other worktrees (~6 ms, offline)."));
+    }
+  }
+
+  if (agent === "cursor") {
+    const hooksFile = join(cursorDir(), "hooks.json");
+    const mcpFile = join(cursorDir(), "mcp.json");
+    const a = save(hooksFile, cursorHooks(readJson(hooksFile), ROOT, { remove }), { remove });
+    // ${workspaceFolder}: Cursor fills in the open project, so the MCP server
+    // knows which repository it is in without being started there.
+    const b = save(mcpFile, mcpJson(readJson(mcpFile), ROOT, { remove, cwdArg: "${workspaceFolder}" }), { remove });
+    if (!a && !b) return nothing(hooksFile);
+    if (a) done(hooksFile, "Merge Ahead's Cursor hooks");
+    if (b) done(mcpFile, `the ${MCP_NAME} MCP server`);
+    if (!remove) {
+      console.log(dim("  preToolUse:   each file write is checked against the other worktrees."));
+      console.log(dim("  sessionStart: each agent starts knowing what the others are changing."));
+      console.log(dim("  Restart Cursor to load them. To see what Cursor sends: ahead debug on"));
+    }
+  }
+
+  if (agent === "codex") {
+    const config = join(codexDir(), "config.toml");
+    const notes = join(codexDir(), "AGENTS.md");
+    const read = (f) => (existsSync(f) ? readFileSync(f, "utf8") : "");
+    const a = save(config, markedBlock(read(config), codexToml(ROOT), { remove }), { remove });
+    const b = save(notes, markedBlock(read(notes), AGENT_INSTRUCTIONS, { remove, markdown: true }), { remove });
+    if (!a && !b) return nothing(config);
+    if (a) done(config, `the ${MCP_NAME} MCP server`);
+    if (b) done(notes, "the instruction to check files before editing");
+    if (!remove) console.log(dim("  Codex has no pre-edit hook here, so it checks when its instructions tell it to."));
+  }
+
+  if (!remove) {
+    console.log(dim("  Everything stays silent in repositories where `ahead up` is not running."));
+    const undo = `ahead init${agent === "claude" ? "" : ` --agent ${agent}`}${flags.project ? " --project" : ""} --remove`;
+    console.log(`  Undo any time: ${bold(undo)}`);
+  }
+}
+
+// `ahead debug on|off`: keep a copy of the raw input every pre-edit hook
+// receives, to check an agent's real hook format. Local file only.
+function debug(rest) {
+  const dir = join(process.env.AHEAD_CACHE_DIR || process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ahead");
+  const flag = join(dir, "debug");
+  const log = join(dir, "hook-debug.jsonl");
+  const want = rest[0];
+  if (want === "on") {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(flag, "");
+    console.log(`${green("✓")} Hook inputs are now copied to ${log}. Turn off with: ahead debug off`);
+  } else if (want === "off") {
+    rmSync(flag, { force: true });
+    console.log(`${green("✓")} Hook debugging is off. ${existsSync(log) ? `Delete the copies with: rm ${log}` : ""}`);
   } else {
-    target = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json");
+    console.log(`Hook debugging is ${existsSync(flag) ? "on" : "off"}. Usage: ahead debug on|off`);
   }
-
-  let settings = {};
-  if (existsSync(target)) {
-    try {
-      settings = JSON.parse(readFileSync(target, "utf8") || "{}");
-    } catch (e) {
-      fail(`${target} is not valid JSON (${e.message}). Fix it first; Merge Ahead will not overwrite it.`);
-    }
-    copyFileSync(target, `${target}.ahead-backup`);
-  }
-
-  settings = stripAhead(settings);
-
-  if (flags.remove) {
-    // Nothing installed means nothing to remove: don't create a settings file
-    // (or a ~/.claude directory) just to write an empty object into it.
-    if (!existsSync(target)) {
-      console.log(`${green("✓")} No Merge Ahead hooks to remove (${target} does not exist).`);
-      return;
-    }
-    writeFileSync(target, JSON.stringify(settings, null, 2) + "\n");
-    console.log(`${green("✓")} Removed Merge Ahead's hooks from ${target}`);
-    return;
-  }
-
-  settings.hooks = settings.hooks || {};
-  settings.hooks.SessionStart = [
-    ...(settings.hooks.SessionStart || []),
-    {
-      hooks: [
-        {
-          type: "command",
-          command: join(ROOT, "hooks", "session-start.sh"),
-          args: ["${CLAUDE_PROJECT_DIR}"],
-          timeout: 5,
-        },
-      ],
-    },
-  ];
-  settings.hooks.PreToolUse = [
-    ...(settings.hooks.PreToolUse || []),
-    {
-      matcher: "Edit|Write|MultiEdit|NotebookEdit",
-      hooks: [
-        {
-          type: "command",
-          command: join(ROOT, "hooks", "pre-edit.sh"),
-          args: ["${CLAUDE_PROJECT_DIR}"],
-          timeout: 5,
-        },
-      ],
-    },
-  ];
-
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, JSON.stringify(settings, null, 2) + "\n");
-  console.log(`${green("✓")} Installed Merge Ahead's Claude Code hooks in ${target}`);
-  console.log(dim("  SessionStart: each agent starts knowing what the others are changing."));
-  console.log(dim("  PreToolUse:   each edit is checked against the other worktrees (~6 ms, offline)."));
-  console.log(dim("  The hooks stay silent in repositories where `ahead up` is not running."));
-  console.log(`  Undo any time: ${bold(`ahead init${flags.project ? " --project" : ""} --remove`)}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -356,7 +387,11 @@ switch (cmd) {
     init(flags);
     break;
   case "mcp":
-    await runScript("connector/mcp.js", rest);
+    // Raw args: the MCP server reads --cwd itself.
+    await runScript("connector/mcp.js", args);
+    break;
+  case "debug":
+    debug(rest);
     break;
   case "connect":
     await runScript("connector/index.js", rest);

@@ -22,6 +22,7 @@ import { fromEntries, briefing } from "../server/registry.js";
 import { append } from "../connector/eventlog.js";
 import { ownerOf } from "./overlap.js";
 import { canonicalPath } from "../connector/worktrees.js";
+import { agentFrom, sessionDir, renderSessionStart } from "./agents.js";
 import { pathToFileURL } from "url";
 
 function readStdin() {
@@ -76,7 +77,9 @@ async function main() {
   // The session's own worktree first (for `claude -w name` that is where it
   // runs), then ${CLAUDE_PROJECT_DIR} as passed by the wrapper.
   // Each also with symlinks resolved: mirrors are keyed by the resolved path.
-  const candidates = [payload.cwd, process.cwd(), process.argv[2]]
+  const agent = agentFrom();
+  const dir = sessionDir(agent, payload);
+  const candidates = [dir, process.cwd(), process.argv[2]]
     .filter(Boolean)
     .flatMap((c) => [c, canonicalPath(c)]);
   const repo = candidates.find((c) => read(c)) || candidates[0];
@@ -106,18 +109,11 @@ async function main() {
     }
   }
 
-  const agents = agentsBriefing(state, payload.cwd || process.cwd());
+  const agents = agentsBriefing(state, dir || process.cwd());
   if (agents) sections.push(agents);
 
   if (!sections.length) return;
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "SessionStart",
-        additionalContext: sections.join("\n\n"),
-      },
-    })
-  );
+  process.stdout.write(renderSessionStart(agent, sections.join("\n\n")));
 }
 
 // Only run when executed as the hook, so tests can import agentsBriefing().

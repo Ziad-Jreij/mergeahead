@@ -720,7 +720,11 @@ async function preEditHookCase() {
   assert(runHook(edit("return sum(x for x in xs)")) === null, "unrelated edits are silent");
   assert(runHook(edit("ownThing()")) === null, "a developer's own branch is silent");
   assert(
-    runHook(edit("session.user"), "/tmp/no-such-ahead-repo") === null,
+    runHook(
+      { ...edit("session.user"), cwd: "/tmp/no-such-ahead-repo",
+        tool_input: { file_path: "/tmp/no-such-ahead-repo/api/admin.py", old_string: "x", new_string: "session.user" } },
+      "/tmp/no-such-ahead-repo"
+    ) === null,
     "no connector running means silence, not an error"
   );
 

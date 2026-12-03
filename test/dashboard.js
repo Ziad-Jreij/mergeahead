@@ -539,6 +539,7 @@ async function main() {
     check(await page.eval(visible("#focusHint.on")), "no focus hint");
     // sso's worktree is removed: the server forgets it (agent mode).
     a.socket.emit("leave");
+    await sleep(150); // as the real connector does: let `leave` go out before closing
     a.close();
     await page.waitFor(`document.querySelectorAll("#people .node-person").length === 1`, 4000, "sso to leave the dashboard");
     check((await page.eval(count(".faded"))) === 0, "cards still faded after the focused agent left");
