@@ -36,7 +36,9 @@
     "server/",
     "docs/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "scripts/demo-agents.sh",
+    "!docs/images"
   ],
   "engines": {
     "node": ">=20"

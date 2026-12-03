@@ -1,6 +1,6 @@
 # Example: three agents, one shop
 
-A complete run of `npm run demo`, with every output exactly as Merge Ahead printed it.
+A complete run of `ahead demo`, with every output exactly as Merge Ahead printed it.
 The demo stands in for an ordinary afternoon of parallel agent work, so you can see
 what each piece does before pointing Merge Ahead at your own repository.
 
@@ -18,7 +18,7 @@ claude -w discounts    # "Support discount codes at checkout"
 Each task is reasonable on its own. But `sso` and `ratelimit` both need to change
 `login()`, and `discounts` and `ratelimit` both need `api.py`. Nobody told the agents.
 
-`npm run demo` ([scripts/demo-agents.sh](../scripts/demo-agents.sh)) builds this
+`ahead demo` ([scripts/demo-agents.sh](../scripts/demo-agents.sh)) builds this
 repository with each agent's work partly done, then starts `ahead up` in it.
 
 ## 1. `ahead up` finds the agents
@@ -35,7 +35,7 @@ Merge Ahead is watching 4 worktrees of acme-shop.
 
   Collisions appear below as they happen. Ctrl-C to stop.
 
-● src/auth.py  sso ↔ ratelimit  overlapping lines
+● src/auth.py  ratelimit ↔ sso  overlapping lines
 ● src/api.py  discounts ↔ ratelimit  same file, different lines
 ```
 
@@ -43,8 +43,8 @@ Each worktree is named after its folder (Claude Code worktrees) or its branch. T
 main checkout's connector skips `.claude/worktrees/`, so the agents' files are never
 counted twice.
 
-The dashboard shows the same picture, with red for overlapping lines and amber for
-the same file elsewhere:
+The dashboard shows the same picture. Red marks overlapping lines, amber the same file
+changed elsewhere, and each file lists which agent changed which lines:
 
 ![Dashboard](images/dashboard.png)
 
@@ -54,10 +54,10 @@ When you open another session in the `ratelimit` worktree, the SessionStart hook
 gives the agent this before it reads your first message:
 
 ```
-Merge Ahead — other coding agents are working in this repository right now, each in its own git worktree. Their uncommitted changes:
+Merge Ahead: other coding agents are working in this repository right now, each in its own git worktree. Their uncommitted changes:
 
-- `sso` (branch `worktree-sso`): `src/auth.py`, `src/sso.py`
 - `discounts` (branch `worktree-discounts`): `src/api.py`, `src/checkout.py`, `src/discounts.py`
+- `sso` (branch `worktree-sso`): `src/auth.py`, `src/sso.py`
 
 Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, because both changes will have to be merged. Merge Ahead will flag any edit that overlaps their lines. Merge Ahead is read-only and has changed nothing.
 ```
@@ -69,9 +69,9 @@ Avoid rewriting code in those files unless your task needs it; if it does, tell 
 interrupt anyone. It gives the agent a note, once per session, and the edit goes ahead:
 
 ````
-Merge Ahead — another agent is working in `src/api.py` right now:
+Merge Ahead: another agent is working in `src/api.py` right now.
 
-- Agent `discounts` (branch `worktree-discounts`) has uncommitted changes at line 15 — your edit is in a different part of the file.
+- Agent `discounts` (branch `worktree-discounts`) has uncommitted changes at line 15. Your edit is in a different part of the file.
   Their change so far:
 ```diff
 @@ -15 +15 @@ def post_checkout(request):
@@ -93,12 +93,12 @@ pauses and shows you:
 > edit overlaps them. Allowing both means a merge conflict later.
 
 The agent gets `sso`'s actual change at the same moment, so whichever way you answer
-it knows what it's working around:
+it knows what it is working around:
 
 ````
-Merge Ahead — another agent is working in `src/auth.py` right now:
+Merge Ahead: another agent is working in `src/auth.py` right now.
 
-- Agent `sso` (branch `worktree-sso`) has uncommitted changes at lines 5–13 — and your edit overlaps those lines.
+- Agent `sso` (branch `worktree-sso`) has uncommitted changes at lines 5–13, and your edit overlaps those lines.
   Their change so far:
 ```diff
 @@ -4,0 +5 @@ from .store import users
@@ -121,50 +121,57 @@ Both edits landing means a merge conflict when these worktrees are merged. Keep 
 Merge Ahead is read-only and has changed nothing.
 ````
 
-This is the moment Merge Ahead exists for. Without it, `ratelimit` would add throttling to
-a `login(email, password)` that `sso` is deleting. Both agents would finish and both
-would pass their own tests, and you'd discover at merge time that the rate limit
+This is the moment Merge Ahead exists for. Without it, `ratelimit` would add throttling
+to a `login(email, password)` that `sso` is deleting. Both agents would finish and both
+would pass their own tests, and you would discover at merge time that the rate limit
 counts emails on a function that no longer takes one.
 
-With it, you have options while they're still cheap: let `ratelimit` throttle by token
-on top of `sso`'s version, have it wait, or merge `sso` first.
+With it, you have options while they are still cheap: let `ratelimit` throttle by token
+on top of `sso`'s version, have it wait, or merge `sso` first. The advisor on the
+dashboard has a prompt ready for that: "Copy prompt for ratelimit".
 
-The guard compares edits in the committed file's line numbers, not each worktree's
-own. `ratelimit` has already added lines above `post_login()`, which would otherwise
-make the `api.py` edit in step 3 look adjacent to `discounts`' change.
+The guard compares edits in the committed file's line numbers, not each worktree's own,
+and decides what conflicts with the rules git itself uses when merging. `ratelimit` has
+already added lines above `post_login()`, which would otherwise make the `api.py` edit
+in step 3 look adjacent to `discounts`' change.
 
 ## 5. An agent can check its plan up front
 
-With the MCP server registered (`claude mcp add --scope user merge-ahead -- ahead mcp`), an
-agent can ask about every file it intends to touch before it starts. This is
-`check_files` called from the `ratelimit` worktree, trimmed:
+With the MCP server registered (`claude mcp add --scope user merge-ahead -- ahead mcp`),
+an agent can ask about every file it intends to touch before it starts. This is
+`check_files` called from the `ratelimit` worktree, with the diff excerpts shortened:
 
 ```json
 {
   "me": "ratelimit",
   "results": [
     { "file": "src/auth.py", "status": "in use",
-      "others": [{ "who": "sso", "branch": "worktree-sso", "lines": [{ "start": 5, "end": 5 }, { "start": 8, "end": 11 }, { "start": 13, "end": 13 }], "diffExcerpt": "@@ -7,5 +8,4 @@ …" }] },
+      "others": [{ "who": "sso", "branch": "worktree-sso", "newFile": false,
+        "lines": [{ "start": 5, "end": 5 }, { "start": 8, "end": 11 }, { "start": 13, "end": 13 }],
+        "diffExcerpt": "@@ -4,0 +5 @@ from .store import users …" }] },
     { "file": "src/checkout.py", "status": "in use",
-      "others": [{ "who": "discounts", "branch": "worktree-discounts", "lines": [{ "start": 5, "end": 5 }, { "start": 14, "end": 16 }], "diffExcerpt": "@@ -13,2 +14,3 @@ …" }] },
+      "others": [{ "who": "discounts", "branch": "worktree-discounts", "newFile": false,
+        "lines": [{ "start": 5, "end": 5 }, { "start": 14, "end": 16 }],
+        "diffExcerpt": "@@ -4,0 +5 @@ from .orders import Order …" }] },
     { "file": "src/ratelimit.py", "status": "clear", "others": [] }
-  ]
+  ],
+  "note": "Merge Ahead is read-only. 'in use' means another agent's uncommitted work: avoid their lines, or tell the user before changing them."
 }
 ```
 
 ## 6. The diff view
 
-Click a file on the dashboard to see every agent's change to it side by side:
+Click a file on the dashboard to compare every agent's changes to it, with line numbers:
 
-![Both agents' diffs of src/auth.py](images/diff.png)
+![Both agents' changes to src/auth.py](images/diff.png)
 
 ## Run it yourself
 
 ```bash
-npm run demo                                    # builds /tmp/ahead-demo/acme-shop and runs ahead up
-bash scripts/demo-agents.sh ~/somewhere --setup-only   # just build it
+ahead demo                            # builds /tmp/ahead-demo/acme-shop and runs ahead up
+ahead demo ~/somewhere --setup-only   # only build it
 ```
 
-Then `cd` into one of the worktrees (`/tmp/ahead-demo/acme-shop/.claude/worktrees/ratelimit`)
-and start Claude Code there, with `ahead init` done, to see the hooks from inside a
-real session.
+Then open one of the worktrees (`/tmp/ahead-demo/acme-shop/.claude/worktrees/ratelimit`)
+in Claude Code or Cursor, with `ahead init` done, and ask the agent to change `login()`
+to see the hooks from inside a real session.

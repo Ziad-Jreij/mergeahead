@@ -12,7 +12,7 @@ body:
     id: repro
     attributes:
       label: How to reproduce
-      description: Commands you ran, how your worktrees are laid out, and what the agent was editing. `npm run demo` is a handy baseline.
+      description: Commands you ran, how your worktrees are laid out, and what the agent was editing. `ahead demo` is a handy baseline.
     validations:
       required: true
   - type: textarea

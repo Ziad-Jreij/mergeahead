@@ -1,15 +1,15 @@
-# Team mode — Merge Ahead across several machines
+# Team mode: Merge Ahead across several machines
 
 Agent mode (`ahead up`, see the [README](../README.md)) runs everything on one
 machine. Team mode is the original setup: one small server, and each developer
-running a connector on their own machine. It adds the **contract guard** — warning
+running a connector on their own machine. It adds the **contract guard**: warning
 an agent when the code it is about to write depends on a function, field or
 endpoint a teammate is changing on another branch.
 
 This page is the runbook for a two-person test on a VM.
 
 What this test is for: finding out whether the **contract guard** works between two
-real people — whether one developer's agent writes different code because Merge Ahead told
+real people: whether one developer's agent writes different code because Merge Ahead told
 it about a contract the other developer is changing on their branch.
 
 Setup: **one small always-on VM** hosting the sync server, **two clones of a shared
@@ -23,8 +23,8 @@ Follow this top to bottom. It takes about 30 minutes.
 > [`docs/design/production.md`](design/production.md) §5 covers what that leaves open.
 >
 > **What leaves your machines.** Your branches' diffs go to the VM, and from the VM to
-> the Anthropic API for contract extraction. Agree to that with your colleague — and,
-> for a company repository, with whoever owns that decision — before you start.
+> the Anthropic API for contract extraction. Agree to that with your colleague (and,
+> for a company repository, with whoever owns that decision) before you start.
 
 ---
 
@@ -48,7 +48,7 @@ If that doesn't work locally, nothing below will. See §12.
 
 ## 1. The VM
 
-Anything small works — 1 vCPU / 1 GB is plenty. Ubuntu 22.04+ or Debian 12+.
+Anything small works: 1 vCPU / 1 GB is plenty. Ubuntu 22.04+ or Debian 12+.
 
 ```bash
 # on the VM
@@ -58,7 +58,7 @@ sudo apt install -y nodejs
 node -v            # 20+
 ```
 
-The server does **not** need a clone of your project — it only receives diffs. Just
+The server does **not** need a clone of your project; it only receives diffs. Just
 Merge Ahead:
 
 ```bash
@@ -73,7 +73,7 @@ cd ~/mergeahead && npm install
 ```bash
 cd ~/mergeahead
 cp .env.example .env
-openssl rand -hex 16        # copy this — it is your AHEAD_TOKEN
+openssl rand -hex 16        # copy this: it is your AHEAD_TOKEN
 nano .env
 chmod 600 .env
 ```
@@ -101,7 +101,7 @@ branches' diffs. The server prints `shared-token auth: OFF` at boot if it's miss
 
 ---
 
-## 3. First run — verify before daemonising
+## 3. First run: verify before daemonising
 
 ```bash
 npm run server
@@ -112,12 +112,12 @@ You want exactly this:
 ```
 Merge Ahead sync server on http://0.0.0.0:4000
 [ahead] shared-token auth: on
-[ahead] models — classify: claude-haiku-5-5 · advisor: claude-opus-5-5
-[ahead] Anthropic API reachable (claude-haiku-5-5) — semantic conflicts + advisor: ON
+[ahead] models: classify claude-haiku-5-5 · advisor claude-opus-5-5
+[ahead] Anthropic API reachable (claude-haiku-5-5): semantic conflicts and advisor are on
 ```
 
 That last line is a real API call made at boot. A bad key gives
-`Anthropic API check FAILED (401)` — which is the point: you find out now, not an
+`Anthropic API check FAILED (401)`, which is the point: you find out now, not an
 hour into the test wondering why nothing is being caught. Ctrl-C once you've seen it.
 
 ---
@@ -175,13 +175,13 @@ It's the fastest way to see whether a push was understood.
 
 ---
 
-## 6. Health check — your cost meter
+## 6. Health check: your cost meter
 
 ```bash
 curl -s http://<vm-ip>:4000/healthz | python3 -m json.tool
 ```
 
-Look at `ai.calls`, `ai.failures`, and `ai.estimatedUsd` — measured from real token
+Look at `ai.calls`, `ai.failures`, and `ai.estimatedUsd`, measured from real token
 usage on every call. Extraction runs **per push, per changed code file**, so a normal
 day for two people should cost cents. `ai.failures` should be 0; if it isn't,
 `ai.lastError` says why.
@@ -210,7 +210,7 @@ Then use `https://ahead.example.com` as `AHEAD_SERVER` below.
 
 ## 8. Each developer's machine: the connector
 
-Both of you clone the **same** project repository, plus Merge Ahead. Distinct usernames —
+Both of you clone the **same** project repository, plus Merge Ahead. Distinct usernames:
 the username is the identity.
 
 ```bash
@@ -225,7 +225,7 @@ node ~/mergeahead/bin/ahead.js connect ~/work/project alice team-project "$AHEAD
 ```
 
 Your colleague runs the same with their own username. **The third argument
-(`team-project`) must match** — that's the room.
+(`team-project`) must match**: that's the room.
 
 Expected:
 
@@ -235,7 +235,7 @@ Expected:
 ```
 
 Leave it running for the whole test. It is what writes the local mirror the hooks
-read — **no connector, no warnings**, silently.
+read: **no connector, no warnings**, silently.
 
 ---
 
@@ -252,7 +252,7 @@ That writes the two hooks (SessionStart and PreToolUse) into
 `.claude/settings.local.json`, which is gitignored, so it stays on your machine.
 Open Claude Code in `~/work/project` and run `/hooks` to confirm both are registered.
 
-**Uninstall** is `node ~/mergeahead/bin/ahead.js init --project --remove`. The hooks never block an edit on any path —
+**Uninstall** is `node ~/mergeahead/bin/ahead.js init --project --remove`. The hooks never block an edit on any path;
 worst case, they stay silent.
 
 Optional extras, not needed for the test: the dashboard
@@ -266,37 +266,37 @@ Optional extras, not needed for the test: the dashboard
 Two of you: **A** makes the contract change, **B** writes code that depends on it.
 Swap roles for a second round.
 
-### Round 1 — does the warning fire, and does the agent listen?
+### Round 1: does the warning fire, and does the agent listen?
 
 1. **A**, on a new branch, makes a real contract change to code other files use:
    rename or remove a public function, remove or rename a field, change a required
    parameter, rename an endpoint or a CSV/DB column. Commit and **push**.
-   *(Saving isn't enough. Contracts come from commits, on purpose — an uncommitted
+   *(Saving isn't enough. Contracts come from commits, on purpose: an uncommitted
    edit might still be reverted.)*
 2. Watch the VM journal for `registry: A@branch -> N contract change(s), M breaking`.
    Usually under 15 seconds.
 3. **B**, on their own branch, starts a **new** Claude Code session in the project.
-4. **B** asks their agent for something that naturally uses the old contract —
+4. **B** asks their agent for something that naturally uses the old contract:
    **without mentioning A's change.** Describe a feature, not the symbol.
 5. Watch what the agent writes. The transcript shows the hook's context when it
    fires. **The question that matters: did the agent write against the new shape
    because of it?**
 
-### Round 2 — is the silence right?
+### Round 2: is the silence right?
 
 6. **B** asks for work unrelated to A's change → no warning.
 7. **A** edits a contract but **doesn't commit** → B gets nothing (by design).
 8. **B** changes contracts on their own branch → B isn't warned about their own work.
 
-### Round 3 — does it let go?
+### Round 3: does it let go?
 
 9. **A** merges their branch into main and pushes. B's warnings should stop within
    ~15 seconds.
-   **If you merge through a GitHub PR instead**, A must `git fetch` afterwards — the
+   **If you merge through a GitHub PR instead**, A must `git fetch` afterwards: the
    connector learns a branch landed from A's local refs, and it doesn't fetch on its
    own. (Known limit; worth noting if it bites.)
 
-### Round 4 — an hour of normal work
+### Round 4: an hour of normal work
 
 10. Both of you work normally on real tasks for an hour with everything running.
     Write down **every** warning either of you sees.
@@ -309,10 +309,10 @@ This is the evidence. Be strict.
 
 | Record | Why |
 |---|---|
-| **Catches** — warnings that changed what the agent wrote | The number the product lives or dies on |
-| **Useful but ignored** — right warning, agent carried on anyway | Delivery problem, not an extraction problem |
-| **False alarms** — symbol, the note, why it was wrong | The number that gets it uninstalled |
-| **Misses** — a contract changed and no warning came | Check the journal line: extraction or matching? |
+| **Catches**: warnings that changed what the agent wrote | The number the product lives or dies on |
+| **Useful but ignored**: right warning, agent carried on anyway | Delivery problem, not an extraction problem |
+| **False alarms**: symbol, the note, why it was wrong | The number that gets it uninstalled |
+| **Misses**: a contract changed and no warning came | Check the journal line: extraction or matching? |
 | Time from push to `registry:` line | Should be seconds |
 | `curl /healthz` at the end: `estimatedUsd`, `failures` | Real cost |
 
@@ -325,7 +325,7 @@ This is the evidence. Be strict.
 >
 > `heeded` means the file no longer depends on the stale contract; `stale` means it
 > still does. It can't tell you *why* the code changed, so still note the catches you
-> watched happen — and false alarms, which only a human can judge.
+> watched happen, and false alarms, which only a human can judge.
 
 For each false alarm, one question decides it: *would the other developer have had to
 edit their code?* If not, it's noise, however true the note is.
@@ -338,8 +338,8 @@ edit their code?* If not, it's noise, however true the note is.
 |---|---|---|
 | Connector exits: `server rejected this connector` | Token mismatch | Same `AHEAD_TOKEN` on the VM and both machines |
 | Pushed, but no `registry:` line in the journal | Branch has no commits ahead of main, or extraction failed | Connector log says `branch contracts: N file(s)`; `curl /healthz` → `ai.lastError` |
-| `registry:` line says `0 breaking` | Nothing another file would have to edit — often correct | Read what changed; config values and copy are deliberately not breaking |
+| `registry:` line says `0 breaking` | Nothing another file would have to edit; often correct | Read what changed; config values and copy are deliberately not breaking |
 | Journal shows it, B's hook stays silent | B's connector not running, or hook path wrong | `ls ~/.cache/ahead/*/symbols.txt` should be non-empty on B's machine; `/hooks` in Claude Code |
-| Hook fires on everything | False alarms | Record them — that is exactly the data §11 asks for |
+| Hook fires on everything | False alarms | Record them: that is exactly the data §11 asks for |
 | Warnings don't stop after merging | Merged via GitHub without fetching | `git fetch` on the machine of the developer whose branch merged |
 | `npm run demo:contract` fails | Local setup | Logs are in `/tmp/ahead-contract-demo/logs/` |

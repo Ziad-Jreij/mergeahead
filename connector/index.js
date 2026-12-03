@@ -162,7 +162,7 @@ async function report() {
   if (head && head !== lastPushedHead && (await isPushed(repoPath))) {
     lastPushedHead = head;
     socket.emit("pushed", { head, branch, base });
-    console.log(`[ahead] pushed ${head.slice(0, 7)} — pending cleared`);
+    console.log(`[ahead] pushed ${head.slice(0, 7)}, pending cleared`);
     return;
   }
 

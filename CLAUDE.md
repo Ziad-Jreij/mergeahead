@@ -1,4 +1,4 @@
-# CLAUDE.md — Merge Ahead
+# CLAUDE.md for Merge Ahead
 
 Context for Claude Code working in this repository. Read it before changing anything.
 
@@ -22,7 +22,7 @@ Two modes share one codebase:
 User-facing docs: `README.md`, `docs/example.md`, `docs/how-it-works.md`. Design
 history (why things are the way they are): `docs/design/`.
 
-## The read-only boundary — a hard rule
+## The read-only boundary (a hard rule)
 
 Merge Ahead **never acts on anyone's code**. It never writes to a working tree, never runs
 a git command that writes, never sends commands to an editor or agent, and never

@@ -76,7 +76,7 @@ function render(hits) {
     lines.push(line);
   }
 
-  return `Merge Ahead — contracts in flight on other branches that this edit depends on:
+  return `Merge Ahead: contracts in flight on other branches that this edit depends on:
 
 ${lines.join("\n")}
 

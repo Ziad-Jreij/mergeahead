@@ -65,7 +65,7 @@ a teammate is changing on another branch? If so, the agent gets the symbol, the
 branch, the replacement to use instead, and the branch's intent:
 
 ```
-Merge Ahead — contracts in flight on other branches that this edit depends on:
+Merge Ahead: contracts in flight on other branches that this edit depends on:
 
 - `Session.user` is being REMOVED on `alice/sso` by alice (pushed).
   Replaced by `Session.user_id`.
@@ -94,8 +94,8 @@ Measured on a normal dev machine:
 
 | | |
 |---|---|
-| `node -e ''` | **43 ms** — startup alone |
-| `node` + import the registry | **53 ms** — over the 50 ms budget before any work |
+| `node -e ''` | **43 ms**, startup alone |
+| `node` + import the registry | **53 ms**, over the 50 ms budget before any work |
 | `grep -F -f` against 500 symbols | **6 ms** |
 
 A hook that boots Node on every edit cannot meet the budget however fast its
@@ -109,7 +109,7 @@ matching is. So:
 Stage 1 does not parse the JSON. The symbols (or another agent's file path; the
 tool's `file_path` is absolute, so a repo-relative path appears inside it) would
 have to appear somewhere in the raw payload for any match to be possible, so grepping raw stdin is a sound
-conservative gate — and avoids a `jq` dependency and a class of quoting bugs.
+conservative gate, and avoids a `jq` dependency and a class of quoting bugs.
 
 ## The gate must be a superset of the matcher
 
@@ -121,13 +121,13 @@ gate is ever *stricter*, real warnings disappear with no error anywhere.
 That happened twice while building this:
 
 1. The gate was case-sensitive, so registry `Session.user` never fired on
-   `session.user.email` — the exact case the product exists for. It only looked
+   `session.user.email`: the exact case the product exists for. It only looked
    like it worked because the test content also contained `login`.
 2. `mentions()` could match on owner and member appearing separately, which the
    gate had no term for.
 
 Fixes: the gate greps `-i`, and `gateTerms()` now lives in `server/registry.js`
-directly beneath `mentions()` — the drift happened while they lived in separate
+directly beneath `mentions()`. The drift happened while they lived in separate
 modules. `mentions()`'s owner+member path now requires both halves to be
 non-generic, which is what makes the superset property provable: either half
 alone opens the gate.
@@ -154,10 +154,10 @@ The report checks each warned file **as it is on disk now**:
 | | |
 |---|---|
 | `heeded` | the file no longer depends on any symbol it was warned about |
-| `stale` | it still depends on at least one — ignored, or not fixed yet |
-| `absent` | the file isn't on disk — the write was rejected, or deleted |
+| `stale` | it still depends on at least one: ignored, or not fixed yet |
+| `absent` | the file isn't on disk: the write was rejected, or deleted |
 
-`heeded` is evidence, not proof — the code may have changed for another reason.
+`heeded` is evidence, not proof: the code may have changed for another reason.
 What it never does is overclaim the other way: a file that still names the stale
 symbol is never counted as a catch.
 
@@ -167,7 +167,7 @@ cache directory. It is not in the repository and it is never sent to the server.
 ## Known limits
 
 - A symbol reached only through an alias (`s = get_session()` then `s.user`) is
-  not matched — the owner name never appears. Matching is textual by necessity:
+  not matched: the owner name never appears. Matching is textual by necessity:
   the hook receives a fragment, not a compilable file.
 - Generic member names (`user`, `id`, `name`) disable the split-reference path,
   so `Session.user` matches `session.user` but not `s = Session(); s.user`. The

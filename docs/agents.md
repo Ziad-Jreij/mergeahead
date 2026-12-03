@@ -8,8 +8,8 @@ much of that reaches the agent *before* it edits:
 |---|:-:|:-:|:-:|:-:|
 | [Claude Code](#claude-code) | ✅ hook | ✅ hook | ✅ | ✅ |
 | [Cursor](#cursor) | ✅ hook | ✅ hook | see below | ✅ |
-| [Codex CLI](#codex-cli) | — | when told to (instructions) | — | ✅ |
-| [Copilot, Windsurf, Gemini CLI, …](#other-agents) | — | when told to | — | ✅ |
+| [Codex CLI](#codex-cli) | | when told to (instructions) | | ✅ |
+| [Copilot, Windsurf, Gemini CLI, …](#other-agents) | | when told to | | ✅ |
 
 In every agent the strongest thing Merge Ahead does is hand a decision to you. It never
 blocks an edit.
@@ -80,7 +80,7 @@ them are deleted).
 Any agent that speaks MCP gets the tools. Register the server, with `--cwd` pointing at
 the project when the agent starts MCP servers somewhere else:
 
-**VS Code / GitHub Copilot** — `.vscode/mcp.json`:
+**VS Code and GitHub Copilot**, in `.vscode/mcp.json`:
 
 ```json
 {
@@ -94,7 +94,7 @@ the project when the agent starts MCP servers somewhere else:
 }
 ```
 
-**Windsurf** — `~/.codeium/windsurf/mcp_config.json`, and **Gemini CLI** —
+**Windsurf**, in `~/.codeium/windsurf/mcp_config.json`, and **Gemini CLI**, in
 `~/.gemini/settings.json`:
 
 ```json

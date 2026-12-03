@@ -186,8 +186,8 @@ export function renderOverlap(ov) {
     const branch = o.branch ? ` (branch \`${o.branch}\`)` : "";
     let line = `- Agent \`${o.username}\`${branch} ${where}`;
     line += o.hard
-      ? " — and your edit overlaps those lines."
-      : " — your edit is in a different part of the file.";
+      ? ", and your edit overlaps those lines."
+      : ". Your edit is in a different part of the file.";
     const ex = excerptOf(o);
     if (ex) line += `\n  Their change so far:\n\`\`\`diff\n${ex}\n\`\`\``;
     else if (o.excerpt === null) line += " (their diff is not shared: private file or sharing off)";
@@ -201,7 +201,7 @@ export function renderOverlap(ov) {
     : "Git can probably merge both changes, but read theirs before you depend on code they are rewriting.";
 
   const context =
-    `Merge Ahead — another agent is working in \`${ov.file}\` right now:\n\n${parts.join("\n")}\n\n${advice}\n` +
+    `Merge Ahead: another agent is working in \`${ov.file}\` right now.\n\n${parts.join("\n")}\n\n${advice}\n` +
     `Merge Ahead is read-only and has changed nothing.`;
 
   let reason = null;

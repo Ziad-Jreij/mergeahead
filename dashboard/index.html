@@ -793,7 +793,7 @@ function render(state) {
   const problems = [];
   if (h.mixedRemotes) problems.push("two different repositories are in this room");
   if (h.desyncedBranches?.length)
-    problems.push(`not everyone on ${h.desyncedBranches.join(", ")} has pulled — overlaps are approximate`);
+    problems.push(`not everyone on ${h.desyncedBranches.join(", ")} has pulled, so overlaps are approximate`);
   if (problems.length) {
     warn.style.display = "";
     setText(warn, "⚠ " + problems.join(" · "));
@@ -840,7 +840,10 @@ function render(state) {
   } else {
     const emptyEl = peopleEl.querySelector(".empty");
     if (emptyEl) emptyEl.remove();
-    reconcile(peopleEl, state.devs, (d) => d.devId,
+    // Alphabetical, so the list doesn't depend on which connector happened to
+    // connect first (colours still follow arrival, which keeps them distinct).
+    const people = [...state.devs].sort((a, b) => a.username.localeCompare(b.username));
+    reconcile(peopleEl, people, (d) => d.devId,
       () => {
         const el = document.createElement("div");
         el.tabIndex = 0;
@@ -1159,7 +1162,7 @@ function renderDiff(file) {
         <b>${esc(d.username)}${d.username === me ? " (you)" : ""}</b>
         <span class="tag">${[d.branch || "detached", linesOf(c)].filter(Boolean).map(esc).join(" · ")}</span>
       </div>
-      ${c.private ? `<div class="none">Content not shared — a private path (or sharing is off), so only line ranges left this machine.</div>` : renderPatch(c.patch)}
+      ${c.private ? `<div class="none">Content not shared: this is a private path (or sharing is off), so only line ranges left this machine.</div>` : renderPatch(c.patch)}
     </div>`).join("");
 }
 

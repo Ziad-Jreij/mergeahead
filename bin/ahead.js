@@ -45,7 +45,13 @@ function parseFlags(args) {
   return { flags, rest };
 }
 
-const HELP = `${bold("Merge Ahead")} ${dim("v" + pkg.version)} (command: ahead, or mergeahead) — see collisions between your parallel coding agents before they're commits.
+const HELP = `${bold("Merge Ahead")} ${dim("v" + pkg.version)} (command: ahead, or mergeahead)
+See collisions between your parallel coding agents before they're commits.
+
+${bold("Try it")}
+  ahead demo [dir]
+      Build a sample repository (default /tmp/ahead-demo) with three agents
+      mid-task, two of them colliding, and run Merge Ahead on it.
 
 ${bold("Agent mode")} (one machine, several agents in git worktrees)
   ahead up [--port 4000] [--guard ask|warn|off] [--verbose]
@@ -63,7 +69,7 @@ ${bold("Agent mode")} (one machine, several agents in git worktrees)
   ahead debug on|off
       Copy the raw input of every pre-edit hook to ~/.cache/ahead/hook-debug.jsonl.
 
-${bold("Team mode")} (several people, each on their own machine — see docs/team-mode.md)
+${bold("Team mode")} (several people, each on their own machine; see docs/team-mode.md)
   ahead server                              sync server (AHEAD_HOST, AHEAD_TOKEN, PORT)
   ahead connect <repoPath> <name> <room> [serverUrl]
 
@@ -123,6 +129,7 @@ async function up(flags) {
   process.env.PORT = String(port);
   process.env.AHEAD_STATE_FILE = process.env.AHEAD_STATE_FILE || join(commonDir, "ahead-state.json");
   process.env.AHEAD_GUARD = guard;
+  if (!flags.verbose) process.env.AHEAD_QUIET = "1";
 
   const { httpServer } = await import("../server/index.js");
   if (!httpServer.listening) await new Promise((r) => httpServer.once("listening", r));
@@ -226,11 +233,12 @@ async function up(flags) {
       if (!prev || prev.level !== k.level) {
         const icon = k.level === "hard" ? red("●") : yellow("●");
         const what = k.level === "hard" ? "overlapping lines" : "same file, different lines";
-        console.log(`${icon} ${bold(k.file)}  ${k.between.join(" ↔ ")}  ${dim(what)}`);
+        // Sorted, so the same pair always reads the same way.
+        console.log(`${icon} ${bold(k.file)}  ${[...k.between].sort().join(" ↔ ")}  ${dim(what)}`);
       }
     }
     for (const [key, k] of known) {
-      if (!now.has(key)) console.log(`${green("✓")} ${k.file}  ${k.between.join(" ↔ ")}  ${dim("no longer overlapping")}`);
+      if (!now.has(key)) console.log(`${green("✓")} ${k.file}  ${[...k.between].sort().join(" ↔ ")}  ${dim("no longer overlapping")}`);
     }
     known.clear();
     for (const [k, v] of now) known.set(k, v);
@@ -393,6 +401,12 @@ switch (cmd) {
   case "debug":
     debug(rest);
     break;
+  case "demo": {
+    // A sample repository with three agents mid-task, then `ahead up` on it.
+    const r = spawn("bash", [join(ROOT, "scripts", "demo-agents.sh"), ...args], { stdio: "inherit" });
+    r.on("exit", (code) => process.exit(code ?? 0));
+    break;
+  }
   case "connect":
     await runScript("connector/index.js", rest);
     break;

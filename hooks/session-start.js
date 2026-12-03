@@ -57,7 +57,7 @@ export function agentsBriefing(state, cwd) {
     return `- \`${name}\`${branch}: ${shown}${more}`;
   });
   return (
-    `Merge Ahead — other coding agents are working in this repository right now, each in its own git worktree. ` +
+    `Merge Ahead: other coding agents are working in this repository right now, each in its own git worktree. ` +
     `Their uncommitted changes:\n\n${lines.join("\n")}\n\n` +
     `Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, ` +
     `because both changes will have to be merged. Merge Ahead will flag any edit that overlaps their lines. ` +

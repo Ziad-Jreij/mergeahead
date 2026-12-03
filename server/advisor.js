@@ -134,7 +134,7 @@ export function fallbackTask(pipelineState, conflict) {
     now: "You are both on the same branch, so whoever pushes second has to reconcile this.",
     later: pipelineState.mode === "agents"
       ? "Each agent works in its own worktree, so this becomes a merge conflict when you merge them."
-      : "You are on different branches, so this surfaces when they merge — not on your next push.",
+      : "You are on different branches, so this surfaces when they merge, not on your next push.",
     unsure: "Your working trees are built on different commits, so treat this overlap as approximate.",
   }[conflict.horizon] || "";
 
@@ -158,7 +158,7 @@ export function fallbackTask(pipelineState, conflict) {
 
 ${conflict.reason}
 
-Open \`${conflict.file}\` in this working tree and review your pending changes there. Reconcile them with ${listed}'s work on the same file so ${crowd ? "every intent survives" : "both intents survive"} — keep your change, and make sure it still holds once theirs lands too. Then summarize what you changed and anything ${listed} needs to know.`,
+Open \`${conflict.file}\` in this working tree and review your pending changes there. Reconcile them with ${listed}'s work on the same file so ${crowd ? "every intent survives" : "both intents survive"}: keep your change, and make sure it still holds once theirs lands too. Then summarize what you changed and anything ${listed} needs to know.`,
     status: "open",
     owner: null,
     ownerName: null,
@@ -219,7 +219,7 @@ export function proposeAdvisories(pipelineState) {
         severity: "info",
         prompt: `I'm working on branch \`${branch}\` while my teammates ${mainDevs
           .map((x) => x.username)
-          .join(", ")} are on \`${mainBranch}\`. Check whether anything has landed on \`${mainBranch}\` since I branched that touches the files I currently have uncommitted, and tell me whether I should rebase now or finish first. Don't change anything yet — just assess.`,
+          .join(", ")} are on \`${mainBranch}\`. Check whether anything has landed on \`${mainBranch}\` since I branched that touches the files I currently have uncommitted, and tell me whether I should rebase now or finish first. Don't change anything yet; just assess.`,
         status: "open",
         owner: null,
         ownerName: null,
@@ -248,11 +248,11 @@ export function proposeAdvisories(pipelineState) {
       title: `${names} are on ${branch} but not the same commit`,
       description: `Everyone here is on \`${branch}\`, but their work is built on different commits (${behind
         .map((d) => `${d.username} +${d.base.ahead}`)
-        .join(", ")}). Until someone pulls, overlaps between these changes are approximate — the same line number can be different code in each tree.`,
+        .join(", ")}). Until someone pulls, overlaps between these changes are approximate: the same line number can be different code in each tree.`,
       file: null,
       between: behind.map((d) => d.username),
       severity: "info",
-      prompt: `My teammates and I are all on \`${branch}\`, but our working trees are built on different commits, so we may be editing code that has already moved. Check whether my branch is behind its remote, summarise what has landed on \`${branch}\` that I don't have yet, and tell me whether any of it touches the files I currently have uncommitted. Don't pull or rebase — just report what you find.`,
+      prompt: `My teammates and I are all on \`${branch}\`, but our working trees are built on different commits, so we may be editing code that has already moved. Check whether my branch is behind its remote, summarise what has landed on \`${branch}\` that I don't have yet, and tell me whether any of it touches the files I currently have uncommitted. Don't pull or rebase; just report what you find.`,
       status: "open",
       owner: null,
       ownerName: null,
@@ -279,7 +279,7 @@ export function proposeAdvisories(pipelineState) {
       file: null,
       between: Object.values(remotes).flat(),
       severity: "info",
-      prompt: `Merge Ahead reports that my teammates and I joined the same room but our git remotes differ. Confirm what my \`origin\` remote URL is and which repo id I am connecting with, so we can agree on one. Report only — change nothing.`,
+      prompt: `Merge Ahead reports that my teammates and I joined the same room but our git remotes differ. Confirm what my \`origin\` remote URL is and which repo id I am connecting with, so we can agree on one. Report only; change nothing.`,
       status: "open",
       owner: null,
       ownerName: null,
@@ -303,7 +303,7 @@ export function proposeAdvisories(pipelineState) {
       severity: "info",
       prompt: `Most of my team currently has 5 or more files uncommitted at once, mine included: ${wide
         .map((d) => `${d.username} (${d.changes.length} files)`)
-        .join(", ")}. Look at my own uncommitted files and tell me whether they are one coherent change or several unrelated ones, and propose the smallest piece I could land first to reduce what everyone else has to merge around. Recommend only — commit nothing.`,
+        .join(", ")}. Look at my own uncommitted files and tell me whether they are one coherent change or several unrelated ones, and propose the smallest piece I could land first to reduce what everyone else has to merge around. Recommend only; commit nothing.`,
       status: "open",
       owner: null,
       ownerName: null,
@@ -325,7 +325,7 @@ export function proposeAdvisories(pipelineState) {
         severity: "info",
         prompt: `I have uncommitted changes across ${d.changes.length} files: ${d.changes
           .map((c) => c.file)
-          .join(", ")}. Look at these together and tell me whether they are really one change or several unrelated ones. If they can be split into smaller independent commits that each stand on their own, propose that split — which files go together and why. Don't commit anything, just recommend.`,
+          .join(", ")}. Look at these together and tell me whether they are really one change or several unrelated ones. If they can be split into smaller independent commits that each stand on their own, propose that split: which files go together and why. Don't commit anything, just recommend.`,
         status: "open",
         owner: null,
         ownerName: null,

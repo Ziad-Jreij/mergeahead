@@ -229,7 +229,9 @@ server.registerTool(
         .map(({ d, c }) => ({
           who: d.username,
           branch: d.branch,
-          lines: c.hunks,
+          // Their lines in their tree; the committed-file coordinates are
+          // for Merge Ahead's own comparisons, not for the agent to read.
+          lines: (c.hunks || []).map(({ start, end }) => ({ start, end })),
           newFile: Boolean(c.untracked),
           diffExcerpt: c.patch
             ? c.patch
@@ -244,7 +246,7 @@ server.registerTool(
     return text({
       me: asWho,
       results,
-      note: "Merge Ahead is read-only. 'in use' means another agent's uncommitted work - avoid their lines, or tell the user before changing them.",
+      note: "Merge Ahead is read-only. 'in use' means another agent's uncommitted work: avoid their lines, or tell the user before changing them.",
     });
   }
 );

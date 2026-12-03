@@ -751,7 +751,7 @@ async function verifyApiKey() {
     // unknown until the first real call.
     const { recordOk } = await import("./aiStatus.js");
     recordOk("startup", model, res.usage);
-    console.log(`[ahead] Anthropic API reachable (${model}) — semantic conflicts + advisor: ON`);
+    info(`[ahead] Anthropic API reachable (${model}): semantic conflicts and advisor are on`);
   } catch (err) {
     const { recordError } = await import("./aiStatus.js");
     const e = recordError("startup", model, err);
@@ -768,7 +768,7 @@ let shuttingDown = false;
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[ahead] ${signal} — saving state and shutting down`);
+  console.log(`[ahead] ${signal}: saving state and shutting down`);
   store.flush();
   httpServer.close(() => process.exit(0));
   // Don't hang forever on lingering websockets.
@@ -788,19 +788,21 @@ httpServer.on("error", (err) => {
   process.exit(1);
 });
 
+// `ahead up` prints its own summary; the server's start-up details are for
+// `ahead server` and `ahead up --verbose`. Warnings and errors always show.
+const info = process.env.AHEAD_QUIET === "1" ? () => {} : console.log;
+
 httpServer.listen(PORT, BIND_HOST, () => {
   const where = isLoopback(BIND_HOST) ? "localhost" : BIND_HOST;
-  console.log(`Merge Ahead sync server on http://${where}:${PORT}`);
+  info(`Merge Ahead sync server on http://${where}:${PORT}`);
   if (!isLoopback(BIND_HOST) && !SHARED_TOKEN) {
     console.warn(`[ahead] WARNING: listening on ${BIND_HOST} with no AHEAD_TOKEN - anyone who can reach this port can read your team's uncommitted code.`);
   } else {
-    console.log(`[ahead] shared-token auth: ${SHARED_TOKEN ? "on" : "off (localhost only)"}`);
+    info(`[ahead] shared-token auth: ${SHARED_TOKEN ? "on" : "off (localhost only)"}`);
   }
-  console.log(
-    `[ahead] models — classify: ${classifyModel()} · advisor: ${advisorModel()}`
-  );
+  info(`[ahead] models: classify ${classifyModel()} · advisor ${advisorModel()}`);
   if (!process.env.ANTHROPIC_API_KEY) {
-    console.log("[ahead] no ANTHROPIC_API_KEY — heuristic conflicts + fallback tasks");
+    info("[ahead] no ANTHROPIC_API_KEY: line-overlap conflicts and template tasks");
   }
   verifyApiKey();
 });

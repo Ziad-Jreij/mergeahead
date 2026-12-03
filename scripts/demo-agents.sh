@@ -156,26 +156,27 @@ done
 W="$REPO/.claude/worktrees"
 
 # --- sso: swap password login for SSO tokens --------------------------------
-python3 - "$W/sso/src/auth.py" <<'EOF'
-import sys
-p = sys.argv[1]; s = open(p).read()
-s = s.replace('''def login(email: str, password: str) -> User | None:
+node - "$W/sso/src/auth.py" <<'EOF'
+const fs = require("fs");
+const p = process.argv[2];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(`def login(email: str, password: str) -> User | None:
     user = users.find_by_email(email)
     if user is None:
         return None
     if not user.check_password(password):
         return None
     user.start_session()
-    return user''', '''def login(token: str) -> User | None:
+    return user`, `def login(token: str) -> User | None:
     """Log in with a single sign-on token instead of a password."""
     claims = verify_sso_token(token)
     if claims is None:
         return None
     user = users.find_by_email(claims.email) or users.create(email=claims.email)
     user.start_session()
-    return user''')
+    return user`)
 s = s.replace("from .store import users\n", "from .store import users\nfrom .sso import verify_sso_token\n")
-open(p, "w").write(s)
+fs.writeFileSync(p, s);
 EOF
 cat > "$W/sso/src/sso.py" <<'EOF'
 """Single sign-on token verification."""
@@ -195,45 +196,49 @@ def verify_sso_token(token: str) -> Claims | None:
 EOF
 
 # --- ratelimit: throttle login attempts --------------------------------------
-python3 - "$W/ratelimit/src/auth.py" <<'EOF'
-import sys
-p = sys.argv[1]; s = open(p).read()
-s = s.replace('''def login(email: str, password: str) -> User | None:
-    user = users.find_by_email(email)''', '''def login(email: str, password: str) -> User | None:
+node - "$W/ratelimit/src/auth.py" <<'EOF'
+const fs = require("fs");
+const p = process.argv[2];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(`def login(email: str, password: str) -> User | None:
+    user = users.find_by_email(email)`, `def login(email: str, password: str) -> User | None:
     if attempts.too_many(email):
         raise TooManyAttempts(email)
     attempts.record(email)
-    user = users.find_by_email(email)''')
+    user = users.find_by_email(email)`)
 s = s.replace("from .store import users\n", "from .store import users\nfrom .ratelimit import attempts, TooManyAttempts\n")
-open(p, "w").write(s)
+fs.writeFileSync(p, s);
 EOF
-python3 - "$W/ratelimit/src/api.py" <<'EOF'
-import sys
-p = sys.argv[1]; s = open(p).read()
-s = s.replace('''    user = login(request.json["email"], request.json["password"])''', '''    try:
+node - "$W/ratelimit/src/api.py" <<'EOF'
+const fs = require("fs");
+const p = process.argv[2];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(`    user = login(request.json["email"], request.json["password"])`, `    try:
         user = login(request.json["email"], request.json["password"])
     except TooManyAttempts:
-        return {"error": "too many attempts"}, 429''')
+        return {"error": "too many attempts"}, 429`)
 s = s.replace("from .auth import login, logout\n", "from .auth import login, logout\nfrom .ratelimit import TooManyAttempts\n")
-open(p, "w").write(s)
+fs.writeFileSync(p, s);
 EOF
 
 # --- discounts: discount codes at checkout -----------------------------------
-python3 - "$W/discounts/src/checkout.py" <<'EOF'
-import sys
-p = sys.argv[1]; s = open(p).read()
-s = s.replace('''def total(cart: Cart) -> float:
-    return round(subtotal(cart) * (1 + TAX_RATE), 2)''', '''def total(cart: Cart, code: str | None = None) -> float:
+node - "$W/discounts/src/checkout.py" <<'EOF'
+const fs = require("fs");
+const p = process.argv[2];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(`def total(cart: Cart) -> float:
+    return round(subtotal(cart) * (1 + TAX_RATE), 2)`, `def total(cart: Cart, code: str | None = None) -> float:
     amount = subtotal(cart) - discount_for(code, subtotal(cart))
-    return round(max(amount, 0) * (1 + TAX_RATE), 2)''')
+    return round(max(amount, 0) * (1 + TAX_RATE), 2)`)
 s = s.replace("from .orders import Order\n", "from .orders import Order\nfrom .discounts import discount_for\n")
-open(p, "w").write(s)
+fs.writeFileSync(p, s);
 EOF
-python3 - "$W/discounts/src/api.py" <<'EOF'
-import sys
-p = sys.argv[1]; s = open(p).read()
-s = s.replace('''    order = place_order(request.user.cart)''', '''    order = place_order(request.user.cart, code=request.json.get("discount_code"))''')
-open(p, "w").write(s)
+node - "$W/discounts/src/api.py" <<'EOF'
+const fs = require("fs");
+const p = process.argv[2];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(`    order = place_order(request.user.cart)`, `    order = place_order(request.user.cart, code=request.json.get("discount_code"))`)
+fs.writeFileSync(p, s);
 EOF
 cat > "$W/discounts/src/discounts.py" <<'EOF'
 """Discount codes."""

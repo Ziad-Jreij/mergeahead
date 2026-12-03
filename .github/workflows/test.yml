@@ -41,7 +41,7 @@ jobs:
 
       # Explicitly unset so the suite takes the offline path and never spends
       # money or depends on network. Every layer must degrade to heuristics.
-      - name: Run the test suites (team mode + agent mode)
+      - name: Run the test suites
         env:
           ANTHROPIC_API_KEY: ""
           AHEAD_TOKEN: ""
@@ -64,3 +64,25 @@ jobs:
             exit 1
           fi
           echo "read-only boundary intact"
+
+  # The hooks are shell scripts and macOS differs in small ways that matter
+  # (shasum instead of sha256sum, /tmp is a link to /private/tmp, BSD tools).
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Configure git
+        run: |
+          git config --global user.email "ci@ahead.local"
+          git config --global user.name "Ahead CI"
+      - name: Run the test suites
+        env:
+          ANTHROPIC_API_KEY: ""
+          AHEAD_TOKEN: ""
+        run: npm test
