@@ -6,7 +6,7 @@
 // briefing, `ahead init`, and the whole loop end to end.
 
 import { execFileSync, spawn } from "child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from "fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, realpathSync } from "fs";
 import { tmpdir } from "os";
 import { join, sep } from "path";
 import { io } from "socket.io-client";
@@ -298,8 +298,11 @@ async function aheadUpCase() {
     // The mirror the hooks read, from the search worktree's point of view.
     const { mirrorDir, read } = await import("../connector/mirror.js");
     process.env.AHEAD_CACHE_DIR = cache;
-    await until(() => read(search)?.files?.some((f) => f.username === "billing"), "the search worktree's mirror to learn about billing");
-    assert(readFileSync(join(mirrorDir(search), "files.txt"), "utf8").includes("src/auth.py"), "the hook gate lists files other agents are changing");
+    // Mirrors are keyed by the resolved path (macOS: /var is /private/var). The
+    // hooks below keep using the short form, as an agent would.
+    const searchReal = realpathSync(search);
+    await until(() => read(searchReal)?.files?.some((f) => f.username === "billing"), "the search worktree's mirror to learn about billing");
+    assert(readFileSync(join(mirrorDir(searchReal), "files.txt"), "utf8").includes("src/auth.py"), "the hook gate lists files other agents are changing");
 
     const hook = (script, payload) => {
       const res = execFileSync("bash", [join(ROOT, "hooks", script), search], { cwd: search, input: JSON.stringify(payload), env: { ...env, AHEAD_GUARD: "" }, encoding: "utf8" });
@@ -328,7 +331,7 @@ async function aheadUpCase() {
     symlinkSync(base, link);
     const viaLink = join(link, "shop-search");
     const { canonicalPath } = await import("../connector/worktrees.js");
-    assert(canonicalPath(join(viaLink, "src/not-yet.py")) === join(search, "src/not-yet.py"), "a path through a symlink resolves, even for a file that does not exist yet");
+    assert(canonicalPath(join(viaLink, "src/not-yet.py")) === join(searchReal, "src/not-yet.py"), "a path through a symlink resolves, even for a file that does not exist yet");
     const linked = (script, payload) => {
       const res = execFileSync("bash", [join(ROOT, "hooks", script), viaLink], { cwd: viaLink, input: JSON.stringify(payload), env: { ...env, PWD: viaLink, AHEAD_GUARD: "" }, encoding: "utf8" });
       return res.trim() ? JSON.parse(res).hookSpecificOutput : null;
@@ -402,7 +405,7 @@ async function aheadUpCase() {
     // Stopping `ahead up` must silence the hooks: what the mirror says is no
     // longer current. (It used to keep warning, and asking, from stale data.)
     up.kill("SIGINT");
-    await until(() => read(search) === null, "the mirror to be cleared when ahead up stops", 5000);
+    await until(() => read(searchReal) === null, "the mirror to be cleared when ahead up stops", 5000);
     assert(hook("pre-edit.sh", editAuth("def login(user, password):", "s9")) === null, "after ahead up stops, the hooks say nothing");
   } finally {
     up.kill("SIGINT");

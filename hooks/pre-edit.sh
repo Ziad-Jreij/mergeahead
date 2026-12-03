@@ -86,9 +86,13 @@ use_mirror() {
 BEST=""
 while IFS= read -r ROOT; do
   [ -n "$ROOT" ] || continue
-  case "$INPUT" in
-    *"\"$ROOT/"*) [ ${#ROOT} -gt ${#BEST} ] && BEST="$ROOT" ;;
-  esac
+  # Roots are stored resolved. On macOS /tmp and /var are links into /private,
+  # and agents report the short form, so match that too.
+  for FORM in "$ROOT" "${ROOT#/private}"; do
+    case "$INPUT" in
+      *"\"$FORM/"*) [ ${#ROOT} -gt ${#BEST} ] && BEST="$ROOT" ;;
+    esac
+  done
 done < <(cat "$CACHE"/ahead/*/root 2> /dev/null)
 [ -n "$BEST" ] && use_mirror "$BEST"
 
