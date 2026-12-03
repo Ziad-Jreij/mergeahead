@@ -11,6 +11,7 @@ import { dirname, join } from "path";
 import { detectAll, detectAllSemantic } from "./conflicts.js";
 import { proposeTask, proposeAdvisories, taskKey, fallbackTask } from "./advisor.js";
 import { crossFile } from "./symbols.js";
+import { mainMoved } from "./conflicts.js";
 import { summary as aiSummary, banner as aiBanner } from "./aiStatus.js";
 import * as store from "./store.js";
 import { checkRequest, parseList, isLoopback } from "./access.js";
@@ -197,6 +198,9 @@ function snapshot(repoId) {
   // Agent mode: definitions the agents are re-signing, and new code in other
   // files that uses them (server/symbols.js). Git would merge those cleanly.
   const xf = MODE === "agents" ? crossFile(devs.filter((d) => d.online !== false)) : { symbols: [], uses: [] };
+  // Agent mode: an agent's changes that touch what has landed on the main
+  // checkout since its branch started (the merge will conflict; rebase now).
+  const drift = MODE === "agents" ? mainMoved(devs.filter((d) => d.online !== false)) : [];
 
   return {
     repoId,
@@ -205,6 +209,7 @@ function snapshot(repoId) {
     trees,
     symbols: xf.symbols,
     crossfile: xf.uses,
+    drift,
     sameTree: Object.keys(trees).length <= 1,
     health: {
       mixedRemotes: remotes.size > 1,
@@ -547,11 +552,21 @@ io.on("connection", (socket) => {
   });
 
   // Connector reports its current working-tree diff.
-  on("changes", ({ changes, branch, head, base } = {}) => {
+  on("changes", ({ changes, branch, head, base, upstream } = {}) => {
     if (!joinedRepo || !devId) return;
     const repo = getRepo(joinedRepo);
     if (!repo.metaByDev[devId]) return; // reaped while this socket stayed open
     repo.pendingByDev[devId] = Array.isArray(changes) ? changes.filter(validChange) : [];
+    // Agent mode: what landed on the main checkout since this branch started.
+    repo.metaByDev[devId].upstream =
+      upstream && typeof upstream === "object" && Array.isArray(upstream.changes)
+        ? {
+            head: String(upstream.head || ""),
+            base: String(upstream.base || ""),
+            commits: Number(upstream.commits) || 0,
+            changes: upstream.changes.filter(validChange),
+          }
+        : null;
     repo.metaByDev[devId].lastSeen = Date.now();
     if (branch !== undefined) repo.metaByDev[devId].branch = branch;
     if (head !== undefined) repo.metaByDev[devId].head = head;

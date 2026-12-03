@@ -417,6 +417,19 @@ async function aheadUpCase() {
     await until(() => billingNow().changes.length === 0, "billing's work to leave once merged", 8000);
     assert(!snap.conflicts.some((c) => c.between.includes("billing")), "once its branch is merged into the main checkout, an agent's work is no longer in progress");
 
+    // billing's login() change is now on main, and the search agent is still
+    // changing login() from the old version: main has moved under it.
+    await until(() => snap.drift?.some((d) => d.username === "feature/search" && d.file === "src/auth.py" && d.level === "hard"), "search to be behind main", 8000);
+    assert(true, "an agent whose lines have since changed on the main branch is reported behind main");
+    await until(() => snap.tasks.some((t) => t.key === "advice:drift:feature/search" && t.promptFor === "feature/search"), "the rebase note", 8000);
+    assert(true, "the advisor writes a rebase note for that agent");
+    await until(() => read(searchReal)?.drift?.some((d) => d.file === "src/auth.py"), "search's mirror to know", 5000);
+    const behindAsk = hook("pre-edit.sh", editAuth("def login(user, password, remember=False):", "d1"));
+    assert(behindAsk?.permissionDecision === "ask" && /main branch changed src\/auth\.py/.test(behindAsk.permissionDecisionReason) && /strict=False/.test(behindAsk.additionalContext),
+      "editing lines that changed on the main branch asks, and shows what landed");
+    assert(/main branch has 1 new commit/.test(hook("session-start.sh", { hook_event_name: "SessionStart", cwd: search })?.additionalContext || ""),
+      "a new session is told the main branch moved under it");
+
     // A new worktree appears while running, and is picked up.
     git("worktree", "add", "-q", ".claude/worktrees/docs", "-b", "worktree-docs");
     await until(() => /\+ docs/.test(out), "the new worktree to be picked up");

@@ -101,7 +101,7 @@ export function overlapsHunks(range, hunks = [], myHunks = [], { binary = false 
   );
 }
 
-function spanOf(hunks) {
+export function spanOf(hunks) {
   if (!hunks.length) return "";
   const s = Math.min(...hunks.map((h) => h.start));
   const e = Math.max(...hunks.map((h) => h.end));
@@ -159,7 +159,7 @@ export function findOverlap(
   };
 }
 
-function excerptOf(row) {
+export function excerptOf(row) {
   if (!row.excerpt) return null;
   const lines = row.excerpt
     .split("\n")

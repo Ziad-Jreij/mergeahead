@@ -75,6 +75,7 @@ hooks/
   overlap.js            agent-mode guard logic (pure apart from reading the edited file)
   session-start.sh/.js  SessionStart briefing
   crossfile.js          agent mode: an edit using code another agent re-signs elsewhere
+  drift.js              agent mode: an edit on code that has changed on the main checkout
   agents.js             per-agent input/output adapters (Claude Code, Cursor; pure)
   cursor/               Cursor wrappers: set AHEAD_AGENT=cursor, call the shared scripts
 dashboard/index.html    single-file UI, no build step

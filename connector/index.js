@@ -22,6 +22,7 @@ import {
   getMergedBranches,
   isPushed,
   branchPoint,
+  getUpstreamChanges,
 } from "./gitDiff.js";
 import { write as writeMirror, clear as clearMirror } from "./mirror.js";
 import { compilePrivate, redact } from "./privacy.js";
@@ -153,17 +154,20 @@ async function reportContracts(force = false) {
 }
 
 async function report() {
-  const [rawChanges, head, branch, base] = await Promise.all([
+  const [rawChanges, head, branch, base, rawUpstream] = await Promise.all([
     getPendingChanges(repoPath, { exclude: excludeRel, baseWorktree }),
     getHead(repoPath),
     getBranch(repoPath),
     getBaseInfo(repoPath),
+    getUpstreamChanges(repoPath, baseWorktree),
   ]);
 
   // HEAD is on a remote and we haven't said so yet -> that's a push, whether
-  // it came with a new commit or minutes after one.
+  // it came with a new commit or minutes after one. Team mode only: in agent
+  // mode work counts until it is MERGED, and a pushed branch (a pull request)
+  // is not merged.
   if (head) lastHead = head;
-  if (head && head !== lastPushedHead && (await isPushed(repoPath))) {
+  if (!baseWorktree && head && head !== lastPushedHead && (await isPushed(repoPath))) {
     lastPushedHead = head;
     socket.emit("pushed", { head, branch, base });
     console.log(`[ahead] pushed ${head.slice(0, 7)}, pending cleared`);
@@ -171,7 +175,12 @@ async function report() {
   }
 
   const changes = redact(rawChanges, privacyFilter(), { sharePatch });
-  socket.emit("changes", { changes, branch, head, base });
+  // Agent mode: what landed on the main checkout since this branch started,
+  // under the same privacy rules (server compares it with `changes`).
+  const upstream = rawUpstream
+    ? { ...rawUpstream, changes: redact(rawUpstream.changes, privacyFilter(), { sharePatch }) }
+    : null;
+  socket.emit("changes", { changes, branch, head, base, upstream });
   const files = changes.map((c) => c.file).join(", ");
   console.log(
     `[ahead] ${branch || "detached"} · ${changes.length} file(s) pending${
@@ -254,17 +263,22 @@ socket.on("connect_error", (e) =>
 //
 // reportContracts(true) runs on connect and sets lastContractIdentity from the
 // same git read it reports on, so there is no gap between "known" and "sent".
-// Agent mode: the commit this branch left the main checkout at. When it moves
-// (the main checkout merged this branch, or this branch was rebased), what
-// this worktree has "in progress" changes without any file here changing.
+// Agent mode: the commit this branch left the main checkout at, and the main
+// checkout's head. When either moves (something was merged, this branch was
+// rebased), what is in progress here, or what landed under it, changes
+// without any file in this worktree changing.
 let lastBranchPoint = null;
 
 async function pollGitIdentity() {
   if (lastContractIdentity === null) return; // connect-time report not done yet
   if (baseWorktree) {
-    const bp = await branchPoint(repoPath, baseWorktree);
-    if (lastBranchPoint !== null && bp !== lastBranchPoint) schedule();
-    lastBranchPoint = bp;
+    // The branch point AND the main checkout's head: main moving forward
+    // (something merged) leaves the branch point where it was but changes
+    // what has landed under this branch.
+    const [bp, mainHead] = await Promise.all([branchPoint(repoPath, baseWorktree), getHead(baseWorktree)]);
+    const key = `${bp}|${mainHead}`;
+    if (lastBranchPoint !== null && key !== lastBranchPoint) schedule();
+    lastBranchPoint = key;
   }
   const [branch, head, pushed] = await Promise.all([getBranch(repoPath), getHead(repoPath), isPushed(repoPath)]);
   const identity = identityOf(branch, head, pushed);

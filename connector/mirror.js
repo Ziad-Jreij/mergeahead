@@ -103,6 +103,15 @@ export function project(snapshot, { me } = {}) {
           )
       : [];
 
+  // Agent mode: files this worktree is changing that have changed on the main
+  // checkout since its branch started (server/conflicts.js mainMoved).
+  const drift =
+    mode === "agents"
+      ? (snapshot.drift || [])
+          .filter((d) => d.username === me)
+          .map((d) => ({ file: d.file, level: d.level, hunks: d.hunks || [], excerpt: d.excerpt || null, commits: d.commits || 0 }))
+      : [];
+
   return {
     repoId: snapshot.repoId,
     me: me || null,
@@ -115,6 +124,7 @@ export function project(snapshot, { me } = {}) {
     worktrees,
     files,
     symbols,
+    drift,
     briefing: snapshot.briefing || null,
   };
 }
@@ -146,7 +156,11 @@ export function write(repoPath, snapshot, { me } = {}) {
   // The second gate: paths other agents are changing. The hook greps the raw
   // tool input for them, so only an edit to one of these files starts Node.
   const paths = [
-    ...new Set(projected.files.filter((f) => f.username !== projected.me).map((f) => f.file)),
+    ...new Set([
+      ...projected.files.filter((f) => f.username !== projected.me).map((f) => f.file),
+      // and files that moved on the main branch under this worktree
+      ...(projected.drift || []).map((d) => d.file),
+    ]),
   ];
   writeAtomic(join(dir, "files.txt"), paths.length ? paths.join("\n") + "\n" : "");
 

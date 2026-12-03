@@ -22,6 +22,7 @@
 import { read, mirrorDir } from "../connector/mirror.js";
 import { findOverlap, renderOverlap } from "./overlap.js";
 import { findUses, renderUses } from "./crossfile.js";
+import { findDrift, renderDrift } from "./drift.js";
 import { readFileSync, writeFileSync, renameSync } from "fs";
 import { join } from "path";
 import { fromEntries, match } from "../server/registry.js";
@@ -185,6 +186,19 @@ async function main() {
         hard: overlap.hard,
         with: overlap.others.map((o) => o.username),
       });
+    }
+  }
+
+  // 2b. The main branch moved under this worktree (agent mode): this file has
+  // changed there since the branch started. Same rules as another agent's lines.
+  const drift = mode === "off" ? null : findDrift(state, payload);
+  if (drift) {
+    const key = `drift|${payload.session_id || ""}|${drift.file}`;
+    if (!(!drift.hard && seenBefore(repo, key))) {
+      const { context, reason } = renderDrift(drift);
+      sections.push(context);
+      if (drift.hard && mode === "ask" && !ask) ask = reason;
+      append(repo, { type: "drift", me: state.me || null, tool: toolName, file: drift.file, hard: drift.hard, commits: drift.commits });
     }
   }
 

@@ -114,6 +114,37 @@ export function classifyPair(devAId, changesA, devBId, changesB) {
   return conflicts;
 }
 
+// Agent mode: each agent's changes against what landed on the main checkout
+// since its branch started (connector/gitDiff.js getUpstreamChanges). Both
+// sides are diffs from the same branch point, so the line rules are the same
+// as between two agents.
+//
+//   devs: [{ username, changes, upstream: { head, commits, changes } }]
+//   -> [{ username, file, level, reason, commits, head, hunks }]
+export function mainMoved(devs = []) {
+  const out = [];
+  for (const d of devs) {
+    const up = d.upstream;
+    if (!up || !Array.isArray(up.changes) || !up.changes.length) continue;
+    const landed = new Map(up.changes.map((c) => [c.file, c]));
+    for (const c of classifyPair(d.username, d.changes || [], "main", up.changes)) {
+      out.push({
+        username: d.username,
+        file: c.file,
+        level: c.level,
+        reason: c.level === "hard"
+          ? "The main branch changed the same lines since this branch started."
+          : "The main branch changed this file, in other places, since this branch started.",
+        commits: up.commits || 0,
+        head: up.head || null,
+        hunks: landed.get(c.file)?.hunks || [],
+        excerpt: landed.get(c.file)?.patch ? landed.get(c.file).patch.slice(0, 1200) : null,
+      });
+    }
+  }
+  return out;
+}
+
 // Given a map of devId -> changes[], produce all pairwise conflicts.
 export function detectAll(pendingByDev) {
   const devs = Object.keys(pendingByDev);

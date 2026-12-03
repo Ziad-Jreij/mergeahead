@@ -38,6 +38,21 @@ function readStdin() {
 // Agent mode: who else is working in this repository, and on what. An agent
 // that starts knowing "billing is rewriting src/auth.py" plans around it
 // instead of discovering it one edit at a time.
+// Agent mode: files this branch is changing that have changed on the main
+// branch since it started. Best heard before the first edit, not at merge time.
+export function driftBriefing(state) {
+  const drift = state?.mode === "agents" ? state.drift || [] : [];
+  if (!drift.length) return null;
+  const commits = drift[0].commits || 0;
+  const lines = drift.map((d) => `- \`${d.file}\`${d.level === "hard" ? " (the same lines as your changes)" : ""}`);
+  return (
+    `Merge Ahead: the main branch has ${commits ? `${commits} new commit${commits === 1 ? "" : "s"}` : "moved"} since this branch started, ` +
+    `and they change files you are changing:\n\n${lines.join("\n")}\n\n` +
+    `Merging this branch as it is will ${drift.some((d) => d.level === "hard") ? "conflict" : "need care"}. ` +
+    `Consider rebasing onto the main branch before going further, and tell the user. Merge Ahead is read-only and has changed nothing.`
+  );
+}
+
 export function agentsBriefing(state, cwd) {
   if (!state || state.mode !== "agents") return null;
   const wt = state.worktrees || {};
@@ -121,6 +136,8 @@ async function main() {
 
   const agents = agentsBriefing(state, dir || process.cwd());
   if (agents) sections.push(agents);
+  const moved = driftBriefing(state);
+  if (moved) sections.push(moved);
 
   if (!sections.length) return;
   process.stdout.write(renderSessionStart(agent, sections.join("\n\n")));

@@ -32,6 +32,9 @@ the two edits would conflict, it asks you first.
 - **A check before every edit.** If another agent has changed the same file, your agent
   receives their diff. If the edit would conflict with their lines, your editor asks
   you before it goes ahead.
+- **A warning when the main branch moves.** After you merge one agent's work, any other
+  agent changing the same code is told before its next edit there, and the dashboard
+  offers it a prompt to rebase while the conflict is still small.
 - **Breaks git cannot see.** When an agent writes a call to a function that another
   agent is renaming or re-signing in a different file, it is shown the new signature,
   and the dashboard flags the call. Git would merge both files without a conflict; the
@@ -189,7 +192,8 @@ described in [docs/agents.md](docs/agents.md).
   simulates merges of the worktrees' committed branches. Merge Ahead compares lines, so
   an edit elsewhere in the file is a note rather than a question; it shows the agent
   the other agent's diff; and it flags cross-file breaks. Both see work that is
-  committed on a branch but not merged yet.
+  committed on a branch but not merged yet, and both notice when the main branch has
+  moved under an agent.
 - **[foremerge](https://github.com/naw103/foremerge)** and
   **[mcp_agent_mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust)** have
   agents declare their intent or reserve files through MCP before they work. Merge
@@ -265,12 +269,10 @@ and tested. See [docs/team-mode.md](docs/team-mode.md).
 
 ## Roadmap
 
-Version 0.1 covers the check before edits, cross-file breaks, the dashboard and the
-agent integrations. Next:
+Version 0.1 covers the check before edits, cross-file breaks, work that is committed
+but not merged, the main branch moving under an agent, the dashboard and the agent
+integrations. Next:
 
-- **When the main branch moves.** After you merge one agent's branch, the others are
-  still compared with the point where they started. Telling an agent that code it is
-  changing has since changed on the main branch is next.
 - **Task scopes**, which tell each agent which files it owns, and **session receipts**,
   which record what an agent changed and what it did not verify, so one person can
   supervise several agents without reading every line.

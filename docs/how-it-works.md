@@ -124,6 +124,11 @@ which is nearly always. Only on a match does it start Node (`pre-edit.js`):
   `permissionDecision: "ask"` plus the context. Never deduplicated, so a refused
   edit that is retried asks again.
 - Contract hits (team mode) are added as advisory context.
+- A file that has changed on the main checkout since this branch started
+  ([`drift.js`](../hooks/drift.js)): an edit on the lines that changed there asks, like
+  another agent's lines; elsewhere in the file it is a note, once per session. The
+  connector reports what landed (`upstream`), and the server compares it with the
+  agent's own changes from the same branch point (`mainMoved` in `server/conflicts.js`).
 - A use of a function or class that another agent is removing, renaming or re-signing
   in a different file (agent mode; [`server/symbols.js`](../server/symbols.js) reads it
   from their diff) is a note with the definition before and after, once per session.
@@ -181,9 +186,9 @@ Client → server:
 | Event | Payload | Sent by |
 |---|---|---|
 | `join` | `{ repoId, username, asConnector, token?, branch?, remote?, head?, base?, worktree? }` | everyone; `worktree` only in agent mode |
-| `changes` | `{ changes: [...], branch?, head?, base? }` | connector, on every change |
+| `changes` | `{ changes: [...], branch?, head?, base?, upstream? }` | connector, on every change; `upstream` (agent mode) is what landed on the main checkout since the branch started: `{ head, base, commits, changes }` |
 | `branch_contracts` | `{ branch, head, base, durability, merged, changes }` | connector, on commit/push/checkout |
-| `pushed` | `{ head, branch?, base? }` | connector; clears that participant's pending work |
+| `pushed` | `{ head, branch?, base? }` | connector, team mode only; clears that participant's pending work (in agent mode work counts until it is merged, and a pushed branch is not merged) |
 | `leave` | none | connector in agent mode, when `ahead up` stops it because its worktree was removed; the server forgets that agent at once instead of keeping it as offline |
 | `claim_task` / `task_status` | `{ taskId }` / `{ taskId, status }` | dashboard, MCP (owner-only status) |
 | `chat` | `{ username, text }` | dashboard |
@@ -203,6 +208,7 @@ The snapshot:
   conflicts: [{ file, level: "hard" | "soft", between: [a, b], reason, horizon }],
   symbols: [{ username, file, name, kind, before, after }],     // agent mode: definitions being removed, renamed, re-signed
   crossfile: [{ username, file, name, owner, definedIn, ... }], // agent mode: new code elsewhere that uses one of them
+  drift: [{ username, file, level, commits, hunks, excerpt }],  // agent mode: their changes vs what landed on main since they started
   tasks: [{ id, title, file, between, severity, prompt, promptFor, status, owner, ... }],
   registry: [...],                                   // contract changes (team mode)
   chat: [{ id, username, text, ts }],                 // last 100

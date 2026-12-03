@@ -151,6 +151,29 @@ export async function branchPoint(repoPath, baseWorktree) {
   }
 }
 
+// Agent mode: what has landed on the main checkout since this branch left it.
+// Same base, same coordinates as getPendingChanges, so the two can be compared
+// line for line: where this worktree's own changes touch what landed, merging
+// later will conflict, and rebasing now is cheaper.
+//
+//   null when the main checkout has not moved (or this IS the main checkout),
+//   else { base, head, commits, changes: [{ file, hunks, patch, ... }] }
+export async function getUpstreamChanges(repoPath, baseWorktree) {
+  if (!baseWorktree) return null;
+  try {
+    const head = (await git(baseWorktree, ["rev-parse", "HEAD"])).trim();
+    const base = (await git(repoPath, ["merge-base", "HEAD", head])).trim();
+    if (!base || base === head) return null;
+    const [diff, count] = await Promise.all([
+      git(repoPath, ["diff", base, head, "--unified=0"]),
+      git(repoPath, ["rev-list", "--count", `${base}..${head}`]),
+    ]);
+    return { base, head, commits: parseInt(count.trim(), 10) || 0, changes: parseDiff(diff) };
+  } catch {
+    return null;
+  }
+}
+
 export async function getPendingChanges(repoPath, { exclude = [], untracked = true, baseWorktree = null } = {}) {
   let tracked = [];
   try {

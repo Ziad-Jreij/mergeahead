@@ -553,6 +553,25 @@ async function main() {
     closeAll();
   });
 
+  await kase("D7", "an agent whose branch is behind changes that landed on main is marked on its card, the file and the header, with a rebase note", async () => {
+    const s = io(`http://127.0.0.1:${A}`, { transports: ["websocket"], forceNew: true });
+    await new Promise((r) => s.once("connect", r));
+    s.emit("join", { repoId: "d7", username: "search", asConnector: true, branch: "worktree-search" });
+    s.emit("changes", {
+      changes: [ch("src/auth.py", [[5, 6]])],
+      upstream: { head: "abc", base: "def", commits: 2, changes: [ch("src/auth.py", [[5, 7]], { patch: "@@ -5 +5,3 @@\n-def login(u, p):\n+def login(u, p, *, strict=False):" })] },
+    });
+    await page.goto(url("d7"));
+    await page.waitFor(`/1 behind main/.test(document.getElementById("spread").textContent)`, 5000, "the header");
+    check(/behind main/.test(await page.eval(text(".p-sub"))), "agent card: " + (await page.eval(text(".p-sub"))));
+    check(/main branch changed this since search started \(same lines\)/.test(await page.eval(text("#files .node-file .f-sym"))), "file card line");
+    await page.waitFor(`[...document.querySelectorAll("#recs .rec")].some((r) => /The main branch changed lines search is changing/.test(r.textContent) && /Copy prompt for search/.test(r.textContent))`, 5000, "the rebase note");
+    await page.eval(`openDiff("src/auth.py")`);
+    check(/The main branch moved/.test(await page.eval(`document.getElementById("diffBody").innerText`)), "diff panel note");
+    await page.key("Escape");
+    s.close();
+  });
+
   // ---- E. lifecycle
   await kase("E1", "an agent whose connector drops shows as offline; reconnecting restores it without a duplicate", async () => {
     const a = await mk("e1", "sso");

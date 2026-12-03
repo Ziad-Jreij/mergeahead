@@ -18,6 +18,7 @@ import { randomBytes } from "crypto";
 import { recordOk, recordError } from "./aiStatus.js";
 import { requestShape, advisorModel } from "./model.js";
 import { crossFile, symbolLabel } from "./symbols.js";
+import { mainMoved } from "./conflicts.js";
 
 // The advisor is the LOW-FREQUENCY, HIGH-VALUE call: one per file-conflict,
 // deduped by taskKey, so a busy day is tens of calls — not thousands. Its
@@ -187,7 +188,50 @@ export function proposeAdvisories(pipelineState) {
   const devs = (pipelineState.devs || []).filter((d) => d.online !== false);
   const out = [];
 
-  // 0. Agent mode: one agent's new code uses a function or class that another
+  // 0a. Agent mode: the main checkout has moved under an agent. Something it is
+  //     changing has since changed on the main branch, so merging its branch
+  //     will conflict. One note per agent, with a prompt to rebase while the
+  //     conflict is still small.
+  if (pipelineState.mode === "agents") {
+    const byAgent = new Map();
+    for (const d of mainMoved(devs)) {
+      if (!byAgent.has(d.username)) byAgent.set(d.username, []);
+      byAgent.get(d.username).push(d);
+    }
+    for (const [name, items] of byAgent) {
+      const hard = items.filter((i) => i.level === "hard");
+      const files = items.map((i) => i.file);
+      const commits = items[0].commits;
+      const landed = `${commits} commit${commits === 1 ? "" : "s"}`;
+      out.push({
+        id: newId(),
+        kind: "advice",
+        key: `advice:drift:${name}`,
+        title: hard.length
+          ? `The main branch changed lines ${name} is changing`
+          : `The main branch changed files ${name} is changing`,
+        description: `${landed} landed on the main branch since ${name}'s branch started, touching ${files.join(", ")}` +
+          `${hard.length ? `, on the same lines in ${hard.map((i) => i.file).join(", ")}` : ""}. ` +
+          `Merging this branch as it is will ${hard.length ? "conflict" : "need care"}; rebasing now keeps that small.`,
+        file: files[0],
+        between: [name],
+        severity: hard.length ? "hard" : "soft",
+        promptFor: name,
+        prompt: `The main branch has ${landed} that landed after my branch started, and they change ` +
+          `${files.map((f) => `\`${f}\``).join(", ")}, which I am also changing` +
+          `${hard.length ? ` (on the same lines in ${hard.map((i) => `\`${i.file}\``).join(", ")})` : ""}. ` +
+          `Commit or stash my current work, rebase my branch onto the main branch (or merge it in), and resolve any ` +
+          `conflicts so both changes survive. Do not discard my changes or the ones on the main branch. ` +
+          `Then run the tests and summarize what you had to reconcile.`,
+        status: "open",
+        owner: null,
+        ownerName: null,
+        createdAt: Date.now(),
+      });
+    }
+  }
+
+  // 0b. Agent mode: one agent's new code uses a function or class that another
   //    agent is removing, renaming or re-signing in a different file. Git will
   //    merge both files cleanly; the code fails when it runs.
   if (pipelineState.mode === "agents") {

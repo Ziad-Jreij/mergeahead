@@ -832,11 +832,14 @@ function render(state) {
     ? `${n} people · ${nBranch} branches`
     : `${n} ${n === 1 ? "person" : "people"}`;
   const nX = new Set((state.crossfile || []).map((u) => `${u.file}|${u.name}`)).size;
+  // Agents whose branch is behind changes that landed on the main checkout.
+  const behind = new Set((state.drift || []).map((d) => d.username));
   const summary = who +
     (nHard ? ` · <span class="hard">${nHard} overlapping</span>` : "") +
     (nSoft ? ` · <span class="soft">${nSoft} shared</span>` : "") +
     (nX ? ` · <span class="soft">${nX} cross-file</span>` : "") +
-    (n > 1 && !nHard && !nSoft && !nX ? " · no collisions" : "");
+    (behind.size ? ` · <span class="soft">${behind.size} behind main</span>` : "") +
+    (n > 1 && !nHard && !nSoft && !nX && !behind.size ? " · no collisions" : "");
   if (spread.innerHTML !== summary) spread.innerHTML = summary;
   spread.title = Object.entries(state.trees || {})
     .map(([b, who]) => `${b}: ${who.join(", ")}`).join("\n");
@@ -887,7 +890,8 @@ function render(state) {
         el.title = focusDev === d.devId ? "Show everyone" : `Show only ${d.username}'s changes`;
         setText(el.querySelector(".p-name"), d.username + (d.username === me ? " (you)" : ""));
         setText(el.querySelector(".p-sub"),
-          (d.branch || "detached") + (d.online === false ? " · offline" : ""));
+          (d.branch || "detached") + (d.online === false ? " · offline" : "") +
+          ((state.drift || []).some((x) => x.username === d.username) ? " · behind main" : ""));
         const n = d.changes.length;
         setText(el.querySelector(".p-count"), n ? `${n} file${n > 1 ? "s" : ""}` : "clean");
       });
@@ -947,10 +951,12 @@ function render(state) {
         const uses = (state.crossfile || []).filter((x) => x.file === f.file);
         const symHtml =
           defs.map((x) => `<span>${esc(x.username)} ${SYM_DID[x.kind] || "changes"} <code>${esc(symLabel(x))}</code></span>`).join("") +
-          uses.map((x) => `<span class="use">⚠ ${esc(x.username)} calls <code>${esc(symLabel(x))}</code>, which ${esc(x.owner)} is changing in <code>${esc(x.definedIn)}</code></span>`).join("");
+          uses.map((x) => `<span class="use">⚠ ${esc(x.username)} calls <code>${esc(symLabel(x))}</code>, which ${esc(x.owner)} is changing in <code>${esc(x.definedIn)}</code></span>`).join("") +
+          (state.drift || []).filter((x) => x.file === f.file).map((x) =>
+            `<span class="use">⚠ the main branch changed this since ${esc(x.username)} started${x.level === "hard" ? " (same lines)" : ""}</span>`).join("");
         const symEl = el.querySelector(".f-sym");
         if (symEl.dataset.h !== symHtml) { symEl.dataset.h = symHtml; symEl.innerHTML = symHtml; }
-        el.classList.toggle("xref", uses.length > 0);
+        el.classList.toggle("xref", uses.length > 0 || (state.drift || []).some((x) => x.file === f.file));
         el.setAttribute("aria-label",
           `${f.file}. ${flagText || "No collision"}. Changed by ${f.touchers.map((t) => t.username).join(", ")}.` +
           `${uses.length ? ` Uses ${uses.map((x) => symLabel(x)).join(", ")}, which another agent is changing.` : ""} Open the diff.`);
@@ -1196,7 +1202,13 @@ function renderDiff(file) {
       `<div class="diff-note def"><b>${esc(x.username)} ${SYM_DID[x.kind] || "changes"} <code>${esc(symLabel(x))}</code>.</b> ` +
       `Code in other files that calls it may need to follow.<pre>${esc(change(x))}</pre></div>`).join("");
 
-  $("diffBody").innerHTML = note + xNotes + touchers.map(({ d, c }) => `
+  const dNotes = (latest.drift || []).filter((x) => x.file === file).map((x) =>
+    `<div class="diff-note ${x.level === "hard" ? "hard" : ""}"><b>The main branch moved.</b> ${x.commits || "Some"} commit${x.commits === 1 ? "" : "s"} ` +
+    `landed on the main branch after ${esc(x.username)}'s branch started and changed this file` +
+    `${x.level === "hard" ? ", on the lines it is changing. Merging will conflict here; rebasing first keeps it small." : ", elsewhere."}` +
+    `${x.excerpt ? `<pre>${esc(x.excerpt.split("\n").filter((l) => !/^(diff --git|index |--- |\+\+\+ )/.test(l)).slice(0, 14).join("\n"))}</pre>` : ""}</div>`).join("");
+
+  $("diffBody").innerHTML = note + dNotes + xNotes + touchers.map(({ d, c }) => `
     <div class="diff-col">
       <div class="diff-who">
         <span class="av" style="background:${colorOf(d.username)}">${esc(initials(d.username))}</span>
