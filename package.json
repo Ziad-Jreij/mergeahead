@@ -1,5 +1,5 @@
 {
-  "name": "ahead",
+  "name": "mergeahead",
   "version": "0.1.0",
   "description": "See collisions between your parallel coding agents before they're commits. A live, read-only radar for git worktrees.",
   "keywords": [
@@ -13,19 +13,20 @@
     "developer-tools",
     "parallel-agents"
   ],
-  "homepage": "https://github.com/Ziad-Jreij/ahead#readme",
+  "homepage": "https://github.com/Ziad-Jreij/mergeahead#readme",
   "bugs": {
-    "url": "https://github.com/Ziad-Jreij/ahead/issues"
+    "url": "https://github.com/Ziad-Jreij/mergeahead/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Ziad-Jreij/ahead.git"
+    "url": "git+https://github.com/Ziad-Jreij/mergeahead.git"
   },
   "license": "MIT",
   "author": "Ziad Jreij",
   "type": "module",
   "bin": {
-    "ahead": "bin/ahead.js"
+    "ahead": "bin/ahead.js",
+    "mergeahead": "bin/ahead.js"
   },
   "files": [
     "bin/",

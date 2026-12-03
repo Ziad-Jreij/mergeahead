@@ -1,5 +1,5 @@
 name: Feature request
-description: An idea for Ahead
+description: An idea for Merge Ahead
 labels: [enhancement]
 body:
   - type: textarea
@@ -12,11 +12,11 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: What would you like Ahead to do?
+      label: What would you like Merge Ahead to do?
   - type: checkboxes
     id: boundary
     attributes:
       label: Read-only boundary
       options:
-        - label: This keeps Ahead read-only. It reports or asks, and never edits code or drives an agent (see CONTRIBUTING.md).
+        - label: This keeps Merge Ahead read-only. It reports or asks, and never edits code or drives an agent (see CONTRIBUTING.md).
           required: true

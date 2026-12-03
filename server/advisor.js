@@ -1,4 +1,4 @@
-// The Ahead advisor.
+// The Merge Ahead advisor.
 //
 // It reads the pipeline and returns a task. That is the whole contract.
 //
@@ -78,7 +78,7 @@ const TASK_SCHEMA = {
   additionalProperties: false,
 };
 
-const SYSTEM = `You are the Ahead advisor. You watch a team's uncommitted work and
+const SYSTEM = `You are the Merge Ahead advisor. You watch a team's uncommitted work and
 write recommendations. You never act — you produce text a human chooses to use.
 
 Given a detected conflict between two developers' in-progress edits, produce:
@@ -272,7 +272,7 @@ export function proposeAdvisories(pipelineState) {
       file: null,
       between: Object.values(remotes).flat(),
       severity: "info",
-      prompt: `Ahead reports that my teammates and I joined the same room but our git remotes differ. Confirm what my \`origin\` remote URL is and which repo id I am connecting with, so we can agree on one. Report only — change nothing.`,
+      prompt: `Merge Ahead reports that my teammates and I joined the same room but our git remotes differ. Confirm what my \`origin\` remote URL is and which repo id I am connecting with, so we can agree on one. Report only — change nothing.`,
       status: "open",
       owner: null,
       ownerName: null,

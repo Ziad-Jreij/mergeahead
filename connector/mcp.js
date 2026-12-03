@@ -16,11 +16,11 @@
 //   claude mcp add ahead -- node /path/to/ahead/connector/mcp.js <username> <repoId> [serverUrl]
 //
 // Then ask your agent things like "who else is editing auth.py?" before it
-// writes code, or "pull my open Ahead task" to get the paste-ready prompt
+// writes code, or "pull my open Merge Ahead task" to get the paste-ready prompt
 // without copy-pasting from the dashboard.
 //
 // DIRECTION OF CONTROL — this is the same hard boundary as the advisor. These
-// tools only ever *report* state to the developer's agent. Ahead cannot call
+// tools only ever *report* state to the developer's agent. Merge Ahead cannot call
 // them, cannot push anything through them, and has no channel into any editor.
 // The developer's agent pulls, on the developer's initiative. Nothing here
 // writes a file, runs git, or mutates server state — the one exception is
@@ -83,7 +83,7 @@ function text(value) {
 
 function offline() {
   return text({
-    error: `Not connected to the Ahead server at ${serverUrl}.`,
+    error: `Not connected to the Merge Ahead server at ${serverUrl}.`,
     hint: "Is the sync server running, and is this developer's connector daemon started?",
   });
 }
@@ -193,7 +193,7 @@ server.registerTool(
     return text({
       me: username,
       results,
-      note: "Ahead is read-only. 'in use' means another agent's uncommitted work - avoid their lines, or tell the user before changing them.",
+      note: "Merge Ahead is read-only. 'in use' means another agent's uncommitted work - avoid their lines, or tell the user before changing them.",
     });
   }
 );
@@ -218,7 +218,7 @@ server.registerTool(
 server.registerTool(
   "my_open_tasks",
   {
-    title: "My open Ahead tasks",
+    title: "My open Merge Ahead tasks",
     description:
       "Advisor tasks assigned to you, each with a ready-to-paste prompt describing the reconciliation to perform in your own working tree. Returns unclaimed tasks that involve you as well, so you can see what is waiting.",
     inputSchema: {},
@@ -239,7 +239,7 @@ server.registerTool(
         between: t.between,
         prompt: t.prompt,
       })),
-      note: "The prompt is advice for you to act on in this working tree. Ahead has not changed anything.",
+      note: "The prompt is advice for you to act on in this working tree. Merge Ahead has not changed anything.",
     });
   }
 );
@@ -247,7 +247,7 @@ server.registerTool(
 server.registerTool(
   "claim_my_task",
   {
-    title: "Claim an Ahead task",
+    title: "Claim an Merge Ahead task",
     description:
       "Tell the team you are taking a task, exactly as clicking Claim on the dashboard does. Use only when the developer has said they want it.",
     inputSchema: {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A rich, presentable demo state — every kind of thing Ahead can tell you,
+# A rich, presentable demo state — every kind of thing Merge Ahead can tell you,
 # live on one screen. Built for showing someone what the product does.
 #
 #   npm start                      # server + connectors must already be running
@@ -19,7 +19,7 @@ PIDFILE="$ROOT/.ahead-pids"
 LOGDIR="$ROOT/.ahead-logs"
 
 if ! curl -s "http://localhost:$PORT/healthz" > /dev/null 2>&1; then
-  echo "The Ahead server isn't running on port $PORT. Start it with 'npm start' first."
+  echo "The Merge Ahead server isn't running on port $PORT. Start it with 'npm start' first."
   exit 1
 fi
 
@@ -79,7 +79,7 @@ say "5. Someone lands a commit — everyone else is now behind"
 note "bob commits and pushes to main. Nobody else can pull it: they are all"
 note "holding uncommitted work, and git will not rebase over a dirty tree."
 note "Their diffs are now measured against different code, so the same line"
-note "number means different things. Ahead marks those overlaps APPROXIMATE"
+note "number means different things. Merge Ahead marks those overlaps APPROXIMATE"
 note "rather than pretending to be precise, and says who is behind."
 (cd "$DIR/bob" && git stash -q && \
   printf '\n\ndef audit(event):\n    """Record a security event."""\n    return True\n' >> src/auth.py && \

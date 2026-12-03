@@ -1,8 +1,8 @@
-# Ahead hooks
+# Merge Ahead hooks
 
-How Ahead reaches a coding agent. Two Claude Code hooks read a local mirror that the
+How Merge Ahead reaches a coding agent. Two Claude Code hooks read a local mirror that the
 connector keeps current. They never touch the network, and they stay silent in any
-repository where Ahead isn't running.
+repository where Merge Ahead isn't running.
 
 ## Install
 
@@ -61,7 +61,7 @@ a teammate is changing on another branch? If so, the agent gets the symbol, the
 branch, the replacement to use instead, and the branch's intent:
 
 ```
-Ahead — contracts in flight on other branches that this edit depends on:
+Merge Ahead — contracts in flight on other branches that this edit depends on:
 
 - `Session.user` is being REMOVED on `alice/sso` by alice (pushed).
   Replaced by `Session.user_id`.
@@ -69,7 +69,7 @@ Ahead — contracts in flight on other branches that this edit depends on:
   Branch intent: Migrating auth to SSO.
 
 Write against the new shape rather than the one currently in this working tree.
-This is advisory: Ahead has read-only access and has changed nothing.
+This is advisory: Merge Ahead has read-only access and has changed nothing.
 ```
 
 ## It never denies

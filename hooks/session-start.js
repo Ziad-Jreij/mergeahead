@@ -1,4 +1,4 @@
-// Ahead — SessionStart briefing (docs/design/roadmap.md Phase 1.5).
+// Merge Ahead — SessionStart briefing (docs/design/roadmap.md Phase 1.5).
 //
 // Runs once when a Claude Code session opens and injects a short summary of what
 // is in flight on other branches. The developer sees nothing; their agent starts
@@ -56,11 +56,11 @@ export function agentsBriefing(state, cwd) {
     return `- \`${name}\`${branch}: ${shown}${more}`;
   });
   return (
-    `Ahead — other coding agents are working in this repository right now, each in its own git worktree. ` +
+    `Merge Ahead — other coding agents are working in this repository right now, each in its own git worktree. ` +
     `Their uncommitted changes:\n\n${lines.join("\n")}\n\n` +
     `Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, ` +
-    `because both changes will have to be merged. Ahead will flag any edit that overlaps their lines. ` +
-    `Ahead is read-only and has changed nothing.`
+    `because both changes will have to be merged. Merge Ahead will flag any edit that overlaps their lines. ` +
+    `Merge Ahead is read-only and has changed nothing.`
   );
 }
 
@@ -101,7 +101,7 @@ async function main() {
         `${text}\n\n` +
           `These are on OTHER developers' branches and are not in this working tree yet. ` +
           `When writing code that touches any of them, write against the new shape. ` +
-          `Ahead is read-only and has changed nothing.`
+          `Merge Ahead is read-only and has changed nothing.`
       );
     }
   }

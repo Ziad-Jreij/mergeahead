@@ -3,7 +3,7 @@
 //   npm run parallel -- /path/to/repo            # 14-day window
 //   npm run parallel -- /path/to/repo 7          # 7-day window
 //
-// Ahead only has something to say when DIFFERENT people change the SAME code on
+// Merge Ahead only has something to say when DIFFERENT people change the SAME code on
 // branches that have NOT seen each other's work. If that is rare on a team, no
 // amount of extraction quality makes the product matter. This measures it, from
 // git alone: no network, no API, no cost.

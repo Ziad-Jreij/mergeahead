@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ahead — the contract guard, end to end, on real git.
+# Merge Ahead — the contract guard, end to end, on real git.
 #
 #   npm run demo:contract            # run it (stops everything when done)
 #   bash scripts/contract-demo.sh --keep   # leave server + connectors running
@@ -128,7 +128,7 @@ say "Starting the sync server and one connector per developer"
 : > "$PIDFILE"
 PORT=$PORT nohup node server/index.js > "$LOGDIR/server.log" 2>&1 &
 echo $! >> "$PIDFILE"
-wait_for 20 grep -q "Ahead sync server" "$LOGDIR/server.log" || fail "server did not start" "$LOGDIR/server.log"
+wait_for 20 grep -q "Merge Ahead sync server" "$LOGDIR/server.log" || fail "server did not start" "$LOGDIR/server.log"
 wait_for 20 grep -qE "reachable|FAILED|no ANTHROPIC_API_KEY" "$LOGDIR/server.log"
 
 if grep -q "reachable" "$LOGDIR/server.log"; then
@@ -267,7 +267,7 @@ if wait_for 90 test ! -s "$BOB_GATE"; then
   note "Registry cleared. The same edit as step 3 now:"
   echo
   printf '%s' "$PAYLOAD" | bash hooks/pre-edit.sh "$DIR/bob" | show_hook
-  note "Correct: the change is in main now. Bob's next pull shows it — git's job, not Ahead's."
+  note "Correct: the change is in main now. Bob's next pull shows it — git's job, not Merge Ahead's."
 else
   note "✗ bob's mirror still lists contracts after the merge:"
   sed 's/^/     /' "$BOB_GATE"

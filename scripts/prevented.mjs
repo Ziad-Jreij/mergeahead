@@ -1,4 +1,4 @@
-// What Ahead's hooks said on this machine, and what became of it.
+// What Merge Ahead's hooks said on this machine, and what became of it.
 //
 //   npm run prevented -- /path/to/repo          # last 7 days
 //   npm run prevented -- /path/to/repo 30       # last 30 days
@@ -22,7 +22,7 @@ const rows = outcomes(repo, events);
 // Local time: the developer reading this remembers the moment on their own clock.
 const when = (ms) => new Date(ms).toLocaleString("sv-SE").slice(0, 16);
 
-console.log(`Ahead — prevented-break log · last ${days} day(s)`);
+console.log(`Merge Ahead — prevented-break log · last ${days} day(s)`);
 console.log(`repo: ${repo}`);
 console.log(`log:  ${logPath(repo)}\n`);
 

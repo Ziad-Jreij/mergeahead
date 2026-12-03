@@ -1,4 +1,4 @@
-# plan.md — Ahead as the "tech lead in the loop"
+# plan.md — Merge Ahead as the "tech lead in the loop"
 
 Status: **proposed direction, agreed 2026-10-05, not yet built.** This supersedes
 the product framing in `roadmap.md` §1 where they disagree; ROADMAP's risk
@@ -39,7 +39,7 @@ pains follow:
 
 ## 3. The product: Plan → Scope → Guard → Receipt → Review
 
-Ahead supervises every coding agent (yours and your teammates') and **never
+Merge Ahead supervises every coding agent (yours and your teammates') and **never
 writes code itself**. The read-only boundary in `CLAUDE.md` (repo root) is unchanged.
 
 | Step | What happens | Pain | Reuses |

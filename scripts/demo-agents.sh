@@ -18,7 +18,7 @@
 #                 (same file as ratelimit, different lines: a soft overlap)
 #
 # The edits are applied with plain file writes, standing in for what the agents
-# would have typed. Everything Ahead reports from here on is real.
+# would have typed. Everything Merge Ahead reports from here on is real.
 
 set -euo pipefail
 
@@ -145,7 +145,7 @@ def test_total_includes_tax():
 EOF
 
 printf '.claude/worktrees/\n__pycache__/\n' > .gitignore
-printf '# Acme shop\n\nA tiny shop backend, used to demo Ahead.\n' > README.md
+printf '# Acme shop\n\nA tiny shop backend, used to demo Merge Ahead.\n' > README.md
 git add -A
 git commit -qm "Acme shop: auth, cart, checkout, api"
 
@@ -252,7 +252,7 @@ echo "  sso and ratelimit are both rewriting login() in src/auth.py."
 echo
 
 if [ -z "$SETUP_ONLY" ]; then
-  echo "Starting Ahead…  (dashboard: http://localhost:${PORT:-4000}/?repo=acme-shop)"
+  echo "Starting Merge Ahead…  (dashboard: http://localhost:${PORT:-4000}/?repo=acme-shop)"
   echo
   exec node "$HERE/bin/ahead.js" up
 fi

@@ -1,8 +1,8 @@
-# CLAUDE.md — Ahead
+# CLAUDE.md — Merge Ahead
 
 Context for Claude Code working in this repository. Read it before changing anything.
 
-## What Ahead is
+## What Merge Ahead is
 
 A live, read-only radar for uncommitted work across git working trees. It lets
 coding agents (and the people running them) see each other's in-progress changes
@@ -11,7 +11,7 @@ coding agents (and the people running them) see each other's in-progress changes
 Two modes share one codebase:
 
 - **Agent mode** (`ahead up`, the v0.1 headline). One developer runs several coding
-  agents in parallel git worktrees on one machine. Ahead watches every worktree and,
+  agents in parallel git worktrees on one machine. Merge Ahead watches every worktree and,
   through Claude Code hooks, tells an agent when another agent is changing the code it
   is about to edit, and asks the human when the edit overlaps their lines.
 - **Team mode** (`ahead server` + `ahead connect`). Several developers, each on their
@@ -24,7 +24,7 @@ history (why things are the way they are): `docs/design/`.
 
 ## The read-only boundary — a hard rule
 
-Ahead **never acts on anyone's code**. It never writes to a working tree, never runs
+Merge Ahead **never acts on anyone's code**. It never writes to a working tree, never runs
 a git command that writes, never sends commands to an editor or agent, and never
 auto-applies anything.
 
@@ -36,11 +36,11 @@ auto-applies anything.
 - Hooks may return context for the agent, and at most `permissionDecision: "ask"`,
   which hands the decision to a human. Never `"deny"`, never exit 2. Every error path
   exits 0 silently. A coordination tool must never be why someone can't edit a file.
-- Ahead writes only to its own places: `.git/ahead-*` (agent mode state and logs),
+- Merge Ahead writes only to its own places: `.git/ahead-*` (agent mode state and logs),
   `~/.cache/ahead/` (hook mirror), and Claude Code settings via `ahead init` (with a
   backup, and `--remove`).
 
-If a change gives Ahead the ability to act, stop. That is the agent's job, driven by
+If a change gives Merge Ahead the ability to act, stop. That is the agent's job, driven by
 a human who chose to.
 
 ## Map

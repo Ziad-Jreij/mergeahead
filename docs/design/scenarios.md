@@ -1,4 +1,4 @@
-# scenarios.md — what Ahead must handle, per layer
+# scenarios.md — what Merge Ahead must handle, per layer
 
 The checklist we build against. Before changing a layer, read its section; after
 changing it, update the Status column honestly. A scenario is not "covered"
@@ -252,7 +252,7 @@ or more lines into it is a collision.
 
 ## 5. Agent / MCP (`connector/mcp.js`)
 
-The developer's own agent pulling team state. Read-only from Ahead's side.
+The developer's own agent pulling team state. Read-only from Merge Ahead's side.
 
 | # | Scenario | Expected | Status |
 |---|---|---|---|
@@ -265,7 +265,7 @@ The developer's own agent pulling team state. Read-only from Ahead's side.
 | M7 | `claim_my_task` | Same effect as clicking Claim | ⬜ untested |
 | M8 | Sync server down | Structured error, agent not left hanging | 🟡 |
 | M9 | stdout discipline | Only JSON-RPC on stdout; logs to stderr | ✅ implicitly |
-| M10 | **Ahead cannot drive the agent** | Tools are pull-only; no push channel exists | ✅ by construction |
+| M10 | **Merge Ahead cannot drive the agent** | Tools are pull-only; no push channel exists | ✅ by construction |
 
 ---
 
@@ -273,7 +273,7 @@ The developer's own agent pulling team state. Read-only from Ahead's side.
 
 Branch alone does not decide whether two people collide; the **merge target**
 does. Two developers on different feature branches that both land on `main` will
-absolutely conflict — just later. So Ahead never suppresses a cross-branch
+absolutely conflict — just later. So Merge Ahead never suppresses a cross-branch
 overlap. It reports the same `level` and adds a `horizon`:
 
 | `horizon` | Meaning | Shown as |
@@ -303,8 +303,8 @@ the advisor say "coordinate before the merge" instead of "fix this now".
 | G13 | Branch renamed mid-session | Re-reported on next `changes` | 🟡 |
 | G14 | Three devs across three branches | Pairwise horizons computed independently | 🟡 |
 
-> **G12 is the known limit.** Ahead compares *uncommitted* work and a merge-base;
-> it doesn't walk commit graphs. If one branch already merged the other, Ahead
+> **G12 is the known limit.** Merge Ahead compares *uncommitted* work and a merge-base;
+> it doesn't walk commit graphs. If one branch already merged the other, Merge Ahead
 > still calls it `later` rather than noticing it's resolved.
 
 ---
@@ -343,7 +343,7 @@ Two combinatorial bugs this surfaced, both now fixed:
 
 These hold across every layer. Breaking one is a design regression, not a bug.
 
-1. **Ahead never acts.** No component edits a file, runs a mutating git command,
+1. **Merge Ahead never acts.** No component edits a file, runs a mutating git command,
    or sends anything into a developer's editor or agent. The only channel to a
    developer is a prompt a human chooses to copy. (`A8`, `M10`)
 2. **The dashboard never waits on the model.** The heuristic result broadcasts

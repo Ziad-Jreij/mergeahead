@@ -44,7 +44,7 @@ function parseFlags(args) {
   return { flags, rest };
 }
 
-const HELP = `${bold("ahead")} ${dim("v" + pkg.version)} — see collisions between your parallel coding agents before they're commits.
+const HELP = `${bold("Merge Ahead")} ${dim("v" + pkg.version)} (command: ahead, or mergeahead) — see collisions between your parallel coding agents before they're commits.
 
 ${bold("Agent mode")} (one machine, several agents in git worktrees)
   ahead up [--port 4000] [--guard ask|warn|off] [--verbose]
@@ -106,7 +106,7 @@ async function up(flags) {
   const guard = String(flags.guard || process.env.AHEAD_GUARD || "ask");
   if (!["ask", "warn", "off"].includes(guard)) fail("--guard must be ask, warn or off");
 
-  // Ahead's own state goes inside .git: per-repository, never committed, and
+  // Merge Ahead's own state goes inside .git: per-repository, never committed, and
   // gone with the clone. Nothing is written to the working tree.
   const logDir = join(commonDir, "ahead-logs");
   mkdirSync(logDir, { recursive: true });
@@ -185,7 +185,7 @@ async function up(flags) {
 
   function banner(n) {
     console.log("");
-    console.log(`${bold("Ahead")} is watching ${bold(n)} worktree${n === 1 ? "" : "s"} of ${bold(repoId)}.`);
+    console.log(`${bold("Merge Ahead")} is watching ${bold(n)} worktree${n === 1 ? "" : "s"} of ${bold(repoId)}.`);
     console.log(`  Dashboard   ${cyan(`http://localhost:${port}/?repo=${encodeURIComponent(repoId)}`)}`);
     console.log(`  Guard       ${guard === "ask" ? "asks you when an edit overlaps another agent's lines" : guard === "warn" ? "warns agents, never asks" : "off"}`);
     if (!hooksInstalled(mainPath)) {
@@ -274,7 +274,7 @@ function init(flags) {
     try {
       settings = JSON.parse(readFileSync(target, "utf8") || "{}");
     } catch (e) {
-      fail(`${target} is not valid JSON (${e.message}). Fix it first; Ahead will not overwrite it.`);
+      fail(`${target} is not valid JSON (${e.message}). Fix it first; Merge Ahead will not overwrite it.`);
     }
     copyFileSync(target, `${target}.ahead-backup`);
   }
@@ -283,7 +283,7 @@ function init(flags) {
 
   if (flags.remove) {
     writeFileSync(target, JSON.stringify(settings, null, 2) + "\n");
-    console.log(`${green("✓")} Removed Ahead's hooks from ${target}`);
+    console.log(`${green("✓")} Removed Merge Ahead's hooks from ${target}`);
     return;
   }
 
@@ -318,7 +318,7 @@ function init(flags) {
 
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, JSON.stringify(settings, null, 2) + "\n");
-  console.log(`${green("✓")} Installed Ahead's Claude Code hooks in ${target}`);
+  console.log(`${green("✓")} Installed Merge Ahead's Claude Code hooks in ${target}`);
   console.log(dim("  SessionStart: each agent starts knowing what the others are changing."));
   console.log(dim("  PreToolUse:   each edit is checked against the other worktrees (~6 ms, offline)."));
   console.log(dim("  The hooks stay silent in repositories where `ahead up` is not running."));

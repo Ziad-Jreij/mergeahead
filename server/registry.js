@@ -250,7 +250,7 @@ export function match(reg, text, { excludeDev, minDurability = "committed", limi
 // ---------------------------------------------------------------------------
 
 // One short paragraph for the SessionStart hook. This is the everyday value
-// that keeps Ahead installed between rare catches (docs/design/roadmap.md R4), so it has to
+// that keeps Merge Ahead installed between rare catches (docs/design/roadmap.md R4), so it has to
 // be genuinely useful and genuinely short. Returns null when there is nothing
 // worth saying — silence is the correct default.
 export function briefing(reg, { excludeDev, minDurability = "committed", limit = 6 } = {}) {

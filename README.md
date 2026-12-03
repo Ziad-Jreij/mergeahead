@@ -1,4 +1,4 @@
-<h1 align="center">Ahead</h1>
+<h1 align="center">Merge Ahead</h1>
 
 <p align="center">
   <b>See collisions between your parallel coding agents before they're commits.</b><br>
@@ -6,12 +6,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ziad-Jreij/ahead/actions/workflows/test.yml"><img alt="tests" src="https://github.com/Ziad-Jreij/ahead/actions/workflows/test.yml/badge.svg"></a>
+  <a href="https://github.com/Ziad-Jreij/mergeahead/actions/workflows/test.yml"><img alt="tests" src="https://github.com/Ziad-Jreij/mergeahead/actions/workflows/test.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Node 20+" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg">
 </p>
 
-![Ahead's dashboard: four agents, one hard collision on src/auth.py and one soft one on src/api.py](docs/images/dashboard.png)
+![Merge Ahead's dashboard: four agents, one hard collision on src/auth.py and one soft one on src/api.py](docs/images/dashboard.png)
 
 You give three coding agents three tasks and put each in its own git worktree, so
 they can't trip over each other's files. They can still trip over each other's
@@ -20,7 +20,7 @@ edits `login()` too. Each one is confident, neither knows the other exists, and 
 find out at merge time — after both have spent their tokens on work that now has to
 be untangled by hand.
 
-**Ahead closes that gap.** It watches the uncommitted work in every worktree and tells
+**Merge Ahead closes that gap.** It watches the uncommitted work in every worktree and tells
 an agent, *before* it edits, that another agent is already changing that code — and
 asks you when the edit would overlap their lines.
 
@@ -30,7 +30,7 @@ asks you when the edit would overlap their lines.
 - **Live dashboard and terminal feed.** Who is touching what, and every collision as it appears.
 - **An MCP tool** (`check_files`) so an agent can check its whole plan up front.
 
-Ahead never edits a file, never runs a git command that writes, and never drives an
+Merge Ahead never edits a file, never runs a git command that writes, and never drives an
 agent. It reports; you and your agents decide.
 
 ## Quick start
@@ -38,9 +38,11 @@ agent. It reports; you and your agents decide.
 Requirements: Node 20+, git, and [Claude Code](https://code.claude.com) for the hooks
 (the dashboard works with any agent).
 
+The command is `ahead` for short; `mergeahead` works too.
+
 ```bash
-git clone https://github.com/Ziad-Jreij/ahead.git
-cd ahead && npm install && npm link      # puts `ahead` on your PATH
+git clone https://github.com/Ziad-Jreij/mergeahead.git
+cd mergeahead && npm install && npm link      # puts `ahead` on your PATH
 
 cd ~/code/your-project
 ahead init        # once: installs the Claude Code hooks (undo: ahead init --remove)
@@ -60,7 +62,7 @@ sibling worktrees made with `git worktree add`, and the main checkout — and pi
 ones as you create them. The dashboard is at the URL it prints.
 
 **Try it without your own project:** `npm run demo` builds a small shop app with three
-agents mid-task, two of them about to collide, and starts Ahead on it.
+agents mid-task, two of them about to collide, and starts Merge Ahead on it.
 
 ## What it looks like
 
@@ -76,7 +78,7 @@ This is real output from `npm run demo`. Three agents are working on
 + ratelimit (.claude/worktrees/ratelimit)
 + sso (.claude/worktrees/sso)
 
-Ahead is watching 4 worktrees of acme-shop.
+Merge Ahead is watching 4 worktrees of acme-shop.
   Dashboard   http://localhost:4000/?repo=acme-shop
   Guard       asks you when an edit overlaps another agent's lines
 
@@ -86,13 +88,13 @@ Ahead is watching 4 worktrees of acme-shop.
 
 **When `ratelimit` goes to edit `login()`,** Claude Code stops and asks you:
 
-> Ahead: agent "sso" has uncommitted changes in src/auth.py at lines 5–13, and this
+> Merge Ahead: agent "sso" has uncommitted changes in src/auth.py at lines 5–13, and this
 > edit overlaps them. Allowing both means a merge conflict later.
 
 **…and the agent itself is shown what `sso` did,** so it can adapt instead of guessing:
 
 ````
-Ahead — another agent is working in `src/auth.py` right now:
+Merge Ahead — another agent is working in `src/auth.py` right now:
 
 - Agent `sso` (branch `worktree-sso`) has uncommitted changes at lines 5–13 — and your edit overlaps those lines.
   Their change so far:
@@ -108,7 +110,7 @@ Ahead — another agent is working in `src/auth.py` right now:
 Both edits landing means a merge conflict when these worktrees are merged. Keep out of
 their lines if you can (build on their version of this code, or put your change
 elsewhere), and tell the user about the overlap before continuing.
-Ahead is read-only and has changed nothing.
+Merge Ahead is read-only and has changed nothing.
 ````
 
 Click a file on the dashboard to see every agent's diff for it side by side:
@@ -152,7 +154,7 @@ More detail, including the data shapes and socket events: [docs/how-it-works.md]
 | Other agents (Cursor, Codex, Gemini CLI, …) | ✅ | — | ✅ if the agent supports MCP |
 | Worktree managers (Conductor, plain `git worktree`, …) | ✅ | ✅ with Claude Code | ✅ |
 
-Ahead only reads git, so it doesn't care what created the worktrees.
+Merge Ahead only reads git, so it doesn't care what created the worktrees.
 
 To give an agent the MCP tools (`check_files`, `whos_editing`, `current_conflicts`, …),
 register it once; it works out which worktree it is in by itself:
@@ -195,7 +197,7 @@ See [SECURITY.md](SECURITY.md) for the threat model and how to report a vulnerab
 
 **Git already tells me about conflicts. Why do I need this?**
 Git tells you at merge time, after both agents have finished and spent their tokens.
-Ahead tells the agent while it can still choose a different approach — and often the
+Merge Ahead tells the agent while it can still choose a different approach — and often the
 overlap isn't a textual conflict git would flag at all, just two agents rewriting the
 same function in incompatible ways.
 
@@ -213,8 +215,8 @@ Ctrl-C `ahead up`, and `ahead init --remove`. Nothing else was installed.
 
 ## Team mode
 
-Ahead started as a tool for teams: each developer runs a connector on their own
-machine against a shared server, and Ahead warns an agent when it is about to write
+Merge Ahead started as a tool for teams: each developer runs a connector on their own
+machine against a shared server, and Merge Ahead warns an agent when it is about to write
 code against a function, field or endpoint a teammate is changing on another branch
 (the **contract guard**). It's all still here — see [docs/team-mode.md](docs/team-mode.md).
 
@@ -230,7 +232,7 @@ without reading every line.
 
 Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md):
 `npm test` runs every check offline, and there's one rule that is not negotiable —
-**Ahead never acts on your code.**
+**Merge Ahead never acts on your code.**
 
 ## License
 

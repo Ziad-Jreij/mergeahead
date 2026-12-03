@@ -1,6 +1,6 @@
-# production.md — what Ahead needs before a real team runs on it
+# production.md — what Merge Ahead needs before a real team runs on it
 
-Companion to `CLAUDE.md` (repo root) (what Ahead is and why it's shaped this way) and
+Companion to `CLAUDE.md` (repo root) (what Merge Ahead is and why it's shaped this way) and
 `scenarios.md` (what each layer must handle, with an honest status column).
 
 > **Read `roadmap.md` first.** The product has been repositioned from a
@@ -30,7 +30,7 @@ Being specific here is what makes the rest of the document decidable.
 | Deployment | **One self-hosted server** the team already trusts — a small VM, or a container on internal infra. Not multi-tenant, not public. |
 | Uptime expectation | "Working day". A restart is acceptable; **silent wrong data is not.** |
 | Session length | 8+ hours continuous, laptops sleeping and waking throughout |
-| Data sensitivity | **Uncommitted proprietary source code.** This is the highest-sensitivity thing the team owns, and Ahead moves it off the machine that wrote it. |
+| Data sensitivity | **Uncommitted proprietary source code.** This is the highest-sensitivity thing the team owns, and Merge Ahead moves it off the machine that wrote it. |
 | Failure mode we accept | Degrade to heuristics, loudly |
 | Failure mode we do not accept | Show a clean tree when git actually failed; show a conflict as resolved when it isn't; lose someone's claim |
 
@@ -44,7 +44,7 @@ a small database. Resist the urge to build for 1000 — the design target in
 ## 1. What already works — do not rebuild these
 
 Establishing this first, so a production push doesn't quietly regress the thing
-that makes Ahead worth using.
+that makes Merge Ahead worth using.
 
 | Capability | Where | Keep because |
 |---|---|---|
@@ -60,7 +60,7 @@ that makes Ahead worth using.
 | Offline degradation everywhere | `conflicts.js`, `advisor.js` | No key ⇒ reduced quality, never a blank screen |
 
 **Architectural invariants that must survive every change below** (from
-`scenarios.md` §8): Ahead never acts; the dashboard never waits on the model;
+`scenarios.md` §8): Merge Ahead never acts; the dashboard never waits on the model;
 offline still works; identity is the username; data shapes change in all four
 consumers at once.
 
@@ -92,7 +92,7 @@ Rank by *what breaks a real team's day*, not by what's hardest.
 | P1-3 | **No API concurrency cap or rate-limit handling** | `detectAllSemantic()` runs `Promise.all` over every heuristic conflict, uncapped. Ten people on one hot file = 45 pairs = 45 simultaneous requests. 429s follow, and P0-4 hides them. | `conflicts.js` |
 | P1-4 | **No request timeout** | SDK default is 10 min with 2 retries — up to ~30 min wall clock. `repo.inFlight` holds that file's key the entire time, blocking any task for it. | `conflicts.js`, `advisor.js` |
 | P1-5 | **Unbounded memory** | `repo.chat` is `push`ed forever (only the *snapshot* slices to 100). `repo.tasks` keeps every `done` task for the process lifetime. Both grow all day. | `server/index.js` |
-| P1-6 | **Untracked files invisible** | `git diff HEAD` skips them. A new file is exactly where a collision is most likely (two people both creating `src/auth/session.py`) and Ahead cannot see it. `scenarios.md` C7. | `gitDiff.js` |
+| P1-6 | **Untracked files invisible** | `git diff HEAD` skips them. A new file is exactly where a collision is most likely (two people both creating `src/auth/session.py`) and Merge Ahead cannot see it. `scenarios.md` C7. | `gitDiff.js` |
 | P1-7 | **No privacy control** | Every viewer receives every developer's full patch text in every snapshot. There is no way to exclude a file, pause sharing, or work on something sensitive without broadcasting it. | `server/index.js:snapshot()` |
 | P1-8 | **No operational surface** | No health endpoint, no readiness check, no structured logs, no metrics, no supervision beyond `nohup` + a pid file. | `server/`, `scripts/` |
 
@@ -230,7 +230,7 @@ it genuinely useful to a coding agent rather than a state dump:
 |---|---|---|
 | `ahead_briefing()` | One compact paragraph — who's active, what's hot, what involves me, what I should avoid touching. An agent shouldn't have to assemble that from three tool calls before every task | Pull-only |
 | `task_prompt(taskId)` regenerated for the caller | Ties 4.2 to the agent path: my agent gets a prompt written for *me*, not for whoever came first alphabetically | Pull-only |
-| **MCP resource subscriptions** on conflicts/tasks | The agent learns "a new task involves you" without polling. Still pull-shaped: the *developer's* agent subscribed, and Ahead only publishes to a subscription that agent opened | ✅ Still no push into an editor — nothing is executed, and no command crosses the line |
+| **MCP resource subscriptions** on conflicts/tasks | The agent learns "a new task involves you" without polling. Still pull-shaped: the *developer's* agent subscribed, and Merge Ahead only publishes to a subscription that agent opened | ✅ Still no push into an editor — nothing is executed, and no command crosses the line |
 | `will_this_collide(files[])` | The highest-value tool: an agent about to edit a set of files asks first. This is precisely the "avoid generating colliding code" goal from Roadmap 3 | Pull-only |
 | Stable structured errors | Currently `offline()` returns prose. An agent handles a typed `{code: "AHEAD_OFFLINE"}` far better | — |
 
@@ -256,13 +256,13 @@ Minimum viable feedback, all local and read-only:
 
 Rule of thumb: **an advisory ignored by everyone for a week should be deleted, not
 tuned.** At 10 users, a dock nobody reads is worse than no dock — it teaches the
-team that Ahead is background noise, and that's unrecoverable.
+team that Merge Ahead is background noise, and that's unrecoverable.
 
 ---
 
 ## 5. Security & privacy
 
-Ahead moves **uncommitted proprietary source** off the machine that wrote it. That
+Merge Ahead moves **uncommitted proprietary source** off the machine that wrote it. That
 deserves proportionate care, and it's also the thing that will be asked about
 first by anyone approving this internally.
 
@@ -410,15 +410,15 @@ deleted files · P2-6 duplicate usernames · file-first matrix layout beyond 10 
 
 ## 10. Explicitly out of scope — protect the idea
 
-The pressure to add these will be real. Each one turns Ahead into a tool that
-already exists, and the reason Ahead is interesting is that it sits in a gap
+The pressure to add these will be real. Each one turns Merge Ahead into a tool that
+already exists, and the reason Merge Ahead is interesting is that it sits in a gap
 nothing else occupies.
 
 | Not building | Why |
 |---|---|
-| **Auto-resolving conflicts** | Breaks the hard boundary in `CLAUDE.md` (repo root). The human-in-the-loop paste *is* the ownership signal. Remove it and Ahead becomes a merge bot nobody trusts |
-| **Ahead driving anyone's editor or agent** | Same boundary. Control flows one way: the developer's agent pulls |
-| **PR review, CI status, issue tracking** | GitHub does these. Ahead's entire value is the window *before* the push |
+| **Auto-resolving conflicts** | Breaks the hard boundary in `CLAUDE.md` (repo root). The human-in-the-loop paste *is* the ownership signal. Remove it and Merge Ahead becomes a merge bot nobody trusts |
+| **Merge Ahead driving anyone's editor or agent** | Same boundary. Control flows one way: the developer's agent pulls |
+| **PR review, CI status, issue tracking** | GitHub does these. Merge Ahead's entire value is the window *before* the push |
 | **A merge queue** | Post-push. Different problem, crowded space |
 | **Multi-tenant SaaS** | Uncommitted proprietary source. Self-hosted per team is the right shape, and it's also what makes S5 answerable |
 | **Chat as a product** | The alignment chat exists to caption a conflict in place. It must never grow into Slack |
@@ -428,7 +428,7 @@ nothing else occupies.
 
 ## 11. One-line summary
 
-Ahead's idea and architecture are sound and its boundaries are well chosen. Three
+Merge Ahead's idea and architecture are sound and its boundaries are well chosen. Three
 things stand between it and a real ten-person team: **spend that scales with
 keystrokes**, **state that evaporates on restart or a closed laptop**, and **an AI
 layer whose failures are invisible**. Fix those and the advisor stops being a demo

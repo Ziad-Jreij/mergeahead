@@ -1,6 +1,6 @@
 # Security
 
-Ahead handles something sensitive: other people's (and agents') **uncommitted code**.
+Merge Ahead handles something sensitive: other people's (and agents') **uncommitted code**.
 This page covers what it protects, what it doesn't, and how to report a problem.
 
 ## Reporting a vulnerability
@@ -9,7 +9,7 @@ Please use GitHub's private vulnerability reporting: the **Security** tab of thi
 repository, then **Report a vulnerability**. Don't open a public issue. You'll get a
 reply within a few days, and credit in the fix unless you'd rather not.
 
-## What Ahead does to protect your code
+## What Merge Ahead does to protect your code
 
 **Agent mode (`ahead up`)**
 
@@ -29,7 +29,7 @@ reply within a few days, and credit in the fix unless you'd rather not.
   GitHub, GitLab, Slack, Stripe and Google keys, JWTs, private key blocks, and the
   values of secret-looking assignments (`password = "…"`, `api_key: "…"`).
 - `AHEAD_SHARE_PATCH=0` shares no diff content at all.
-- Ahead never writes to a working tree and never runs a git command that writes.
+- Merge Ahead never writes to a working tree and never runs a git command that writes.
 
 **Team mode**
 
@@ -49,7 +49,7 @@ reply within a few days, and credit in the fix unless you'd rather not.
 - **With `ANTHROPIC_API_KEY` set**, diffs of overlapping files and committed branch
   diffs are sent to the Anthropic API for analysis (after the privacy filter). Leave
   the key unset if that isn't acceptable for your code. Everything still works.
-- **Local users.** Other accounts on the same machine can reach `127.0.0.1`. Ahead is
+- **Local users.** Other accounts on the same machine can reach `127.0.0.1`. Merge Ahead is
   not designed for shared multi-user hosts.
 
 ## Supported versions

@@ -37,7 +37,7 @@ jobs:
       - name: Configure git
         run: |
           git config --global user.email "ci@ahead.local"
-          git config --global user.name "Ahead CI"
+          git config --global user.name "Merge Ahead CI"
 
       # Explicitly unset so the suite takes the offline path and never spends
       # money or depends on network. Every layer must degrade to heuristics.

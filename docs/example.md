@@ -1,8 +1,8 @@
 # Example: three agents, one shop
 
-A complete run of `npm run demo`, with every output exactly as Ahead printed it.
+A complete run of `npm run demo`, with every output exactly as Merge Ahead printed it.
 The demo stands in for an ordinary afternoon of parallel agent work, so you can see
-what each piece does before pointing Ahead at your own repository.
+what each piece does before pointing Merge Ahead at your own repository.
 
 ## The setup
 
@@ -29,7 +29,7 @@ repository with each agent's work partly done, then starts `ahead up` in it.
 + ratelimit (.claude/worktrees/ratelimit)
 + sso (.claude/worktrees/sso)
 
-Ahead is watching 4 worktrees of acme-shop.
+Merge Ahead is watching 4 worktrees of acme-shop.
   Dashboard   http://localhost:4000/?repo=acme-shop
   Guard       asks you when an edit overlaps another agent's lines
 
@@ -54,22 +54,22 @@ When you open another session in the `ratelimit` worktree, the SessionStart hook
 gives the agent this before it reads your first message:
 
 ```
-Ahead — other coding agents are working in this repository right now, each in its own git worktree. Their uncommitted changes:
+Merge Ahead — other coding agents are working in this repository right now, each in its own git worktree. Their uncommitted changes:
 
 - `sso` (branch `worktree-sso`): `src/auth.py`, `src/sso.py`
 - `discounts` (branch `worktree-discounts`): `src/api.py`, `src/checkout.py`, `src/discounts.py`
 
-Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, because both changes will have to be merged. Ahead will flag any edit that overlaps their lines. Ahead is read-only and has changed nothing.
+Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, because both changes will have to be merged. Merge Ahead will flag any edit that overlaps their lines. Merge Ahead is read-only and has changed nothing.
 ```
 
 ## 3. Same file, different lines: a note
 
 `ratelimit` changes the error message in `post_login()`. `discounts` has changed
-`post_checkout()` in the same file. Git will merge these cleanly, so Ahead doesn't
+`post_checkout()` in the same file. Git will merge these cleanly, so Merge Ahead doesn't
 interrupt anyone. It gives the agent a note, once per session, and the edit goes ahead:
 
 ````
-Ahead — another agent is working in `src/api.py` right now:
+Merge Ahead — another agent is working in `src/api.py` right now:
 
 - Agent `discounts` (branch `worktree-discounts`) has uncommitted changes at line 15 — your edit is in a different part of the file.
   Their change so far:
@@ -80,7 +80,7 @@ Ahead — another agent is working in `src/api.py` right now:
 ```
 
 Git can probably merge both changes, but read theirs before you depend on code they are rewriting.
-Ahead is read-only and has changed nothing.
+Merge Ahead is read-only and has changed nothing.
 ````
 
 ## 4. Overlapping lines: you decide
@@ -89,14 +89,14 @@ Ahead is read-only and has changed nothing.
 rewritten. The pre-edit hook returns `permissionDecision: "ask"`, so Claude Code
 pauses and shows you:
 
-> Ahead: agent "sso" has uncommitted changes in src/auth.py at lines 5–13, and this
+> Merge Ahead: agent "sso" has uncommitted changes in src/auth.py at lines 5–13, and this
 > edit overlaps them. Allowing both means a merge conflict later.
 
 The agent gets `sso`'s actual change at the same moment, so whichever way you answer
 it knows what it's working around:
 
 ````
-Ahead — another agent is working in `src/auth.py` right now:
+Merge Ahead — another agent is working in `src/auth.py` right now:
 
 - Agent `sso` (branch `worktree-sso`) has uncommitted changes at lines 5–13 — and your edit overlaps those lines.
   Their change so far:
@@ -118,10 +118,10 @@ Ahead — another agent is working in `src/auth.py` right now:
 ```
 
 Both edits landing means a merge conflict when these worktrees are merged. Keep out of their lines if you can (build on their version of this code, or put your change elsewhere), and tell the user about the overlap before continuing.
-Ahead is read-only and has changed nothing.
+Merge Ahead is read-only and has changed nothing.
 ````
 
-This is the moment Ahead exists for. Without it, `ratelimit` would add throttling to
+This is the moment Merge Ahead exists for. Without it, `ratelimit` would add throttling to
 a `login(email, password)` that `sso` is deleting. Both agents would finish and both
 would pass their own tests, and you'd discover at merge time that the rate limit
 counts emails on a function that no longer takes one.

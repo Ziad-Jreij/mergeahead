@@ -22,7 +22,7 @@ PIDFILE="$ROOT/.ahead-pids"
 LOGDIR="$ROOT/.ahead-logs"
 
 if [ -f "$PIDFILE" ]; then
-  echo "Ahead already looks started (.ahead-pids exists)."
+  echo "Merge Ahead already looks started (.ahead-pids exists)."
   echo "Run 'bash scripts/stop.sh' first, or delete $PIDFILE if it is stale."
   exit 1
 fi
@@ -67,7 +67,7 @@ done
 
 sleep 2
 echo
-echo "Ahead is running."
+echo "Merge Ahead is running."
 echo
 echo "  Dashboard (one tab per person):"
 for d in "${DEVS[@]}"; do

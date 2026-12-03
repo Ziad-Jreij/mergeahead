@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates two throwaway git repos that share a common origin, so you can watch
-# Ahead detect a conflict between them with no second machine.
+# Merge Ahead detect a conflict between them with no second machine.
 #
 #   bash scripts/demo-setup.sh /tmp/aheaddemo
 #
@@ -32,7 +32,7 @@ git init -q --bare -b main origin.git
 git init -q -b main seed
 cd seed
 git config user.email "demo@ahead.local"
-git config user.name "Ahead Demo"
+git config user.name "Merge Ahead Demo"
 
 mkdir -p src
 cat > src/auth.py <<'PY'

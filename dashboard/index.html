@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ahead</title>
+<title>Merge Ahead</title>
 <script src="/socket.io/socket.io.js"></script>
 <style>
   :root {
@@ -381,7 +381,7 @@
 
 <header>
   <span class="dot" id="dot"></span>
-  <span class="brand">ahead</span>
+  <span class="brand">mergeahead</span>
   <span class="rule"></span>
   <span class="chip-repo" id="repoChip">
     <b id="repo">…</b><span class="branch" id="branch">—</span>
@@ -455,7 +455,7 @@ document.getElementById("me").textContent = me;
 
 const $ = (id) => document.getElementById(id);
 
-// The repo id ("team-project") is an Ahead room key someone typed on a command
+// The repo id ("team-project") is an Merge Ahead room key someone typed on a command
 // line — it is not a git concept and means nothing to a newcomer. The git remote
 // is the real identity, so show that and keep the room id in the tooltip.
 //
@@ -502,7 +502,7 @@ socket.on("connect", () => {
   socket.emit("join", { repoId, username: me, asConnector: false, token });
 });
 socket.on("disconnect", () => $("dot").classList.add("off"));
-socket.on("rejected", ({ reason }) => alert("Ahead rejected this connection: " + reason));
+socket.on("rejected", ({ reason }) => alert("Merge Ahead rejected this connection: " + reason));
 
 /* ------------------------------------------------------------------ *
  * Keyed reconcile. The whole point: nodes that already exist are
@@ -580,7 +580,7 @@ function render(state) {
   setText($("repo"), name || repoId);
   $("repoChip").title = name
     ? `${remotes[0]}\nAhead room: ${repoId}`
-    : `Ahead room: ${repoId}\n(no git remote reported yet)`;
+    : `Merge Ahead room: ${repoId}\n(no git remote reported yet)`;
 
   const branches = Object.keys(state.trees || {});
   setText($("branch"), branches.length ? branches.join(" · ") : "—");

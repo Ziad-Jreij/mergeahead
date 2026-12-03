@@ -124,7 +124,7 @@ export function findOverlap(
     where = canon(abs);
     owner = where === abs ? null : ownerOf(where, state.worktrees);
   }
-  if (!owner) return null; // not inside any worktree Ahead is watching
+  if (!owner) return null; // not inside any worktree Merge Ahead is watching
   const file = relative(owner.root, where).split(sep).join("/");
 
   const others = state.files.filter((f) => f.file === file && f.username !== owner.name);
@@ -185,8 +185,8 @@ export function renderOverlap(ov) {
     : "Git can probably merge both changes, but read theirs before you depend on code they are rewriting.";
 
   const context =
-    `Ahead — another agent is working in \`${ov.file}\` right now:\n\n${parts.join("\n")}\n\n${advice}\n` +
-    `Ahead is read-only and has changed nothing.`;
+    `Merge Ahead — another agent is working in \`${ov.file}\` right now:\n\n${parts.join("\n")}\n\n${advice}\n` +
+    `Merge Ahead is read-only and has changed nothing.`;
 
   let reason = null;
   if (ov.hard) {
@@ -194,7 +194,7 @@ export function renderOverlap(ov) {
     const names = who.map((o) => `"${o.username}"`).join(" and ");
     const at = who.length === 1 && !who[0].untracked ? ` at ${spanOf(who[0].hunks)}` : "";
     reason =
-      `Ahead: agent ${names} has uncommitted changes in ${ov.file}${at}, and this edit overlaps them. ` +
+      `Merge Ahead: agent ${names} has uncommitted changes in ${ov.file}${at}, and this edit overlaps them. ` +
       `Allowing both means a merge conflict later.`;
   }
   return { context, reason };

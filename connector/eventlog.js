@@ -1,6 +1,6 @@
 // The prevented-break log (docs/design/roadmap.md Phase 1.6, risk R2).
 //
-// Ahead's value is incidents that did not happen, and nobody notices an incident
+// Merge Ahead's value is incidents that did not happen, and nobody notices an incident
 // that did not happen. That is the security-vendor problem: it makes the first
 // sale possible and the renewal hard. This file is the evidence. Every time a
 // hook actually says something it is recorded here, and outcomes() later checks

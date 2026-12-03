@@ -1,4 +1,4 @@
-# Team mode — Ahead across several machines
+# Team mode — Merge Ahead across several machines
 
 Agent mode (`ahead up`, see the [README](../README.md)) runs everything on one
 machine. Team mode is the original setup: one small server, and each developer
@@ -9,7 +9,7 @@ endpoint a teammate is changing on another branch.
 This page is the runbook for a two-person test on a VM.
 
 What this test is for: finding out whether the **contract guard** works between two
-real people — whether one developer's agent writes different code because Ahead told
+real people — whether one developer's agent writes different code because Merge Ahead told
 it about a contract the other developer is changing on their branch.
 
 Setup: **one small always-on VM** hosting the sync server, **two clones of a shared
@@ -59,11 +59,11 @@ node -v            # 20+
 ```
 
 The server does **not** need a clone of your project — it only receives diffs. Just
-Ahead:
+Merge Ahead:
 
 ```bash
-git clone https://github.com/Ziad-Jreij/ahead.git ~/ahead
-cd ~/ahead && npm install
+git clone https://github.com/Ziad-Jreij/mergeahead.git ~/mergeahead
+cd ~/mergeahead && npm install
 ```
 
 ---
@@ -71,7 +71,7 @@ cd ~/ahead && npm install
 ## 2. Configure
 
 ```bash
-cd ~/ahead
+cd ~/mergeahead
 cp .env.example .env
 openssl rand -hex 16        # copy this — it is your AHEAD_TOKEN
 nano .env
@@ -110,7 +110,7 @@ npm run server
 You want exactly this:
 
 ```
-Ahead sync server on http://0.0.0.0:4000
+Merge Ahead sync server on http://0.0.0.0:4000
 [ahead] shared-token auth: on
 [ahead] models — classify: claude-haiku-5-5 · advisor: claude-opus-5-5
 [ahead] Anthropic API reachable (claude-haiku-5-5) — semantic conflicts + advisor: ON
@@ -139,7 +139,7 @@ sudo ufw enable
 ```bash
 sudo tee /etc/systemd/system/ahead.service > /dev/null <<'UNIT'
 [Unit]
-Description=Ahead sync server
+Description=Merge Ahead sync server
 After=network.target
 
 [Service]
@@ -210,18 +210,18 @@ Then use `https://ahead.example.com` as `AHEAD_SERVER` below.
 
 ## 8. Each developer's machine: the connector
 
-Both of you clone the **same** project repository, plus Ahead. Distinct usernames —
+Both of you clone the **same** project repository, plus Merge Ahead. Distinct usernames —
 the username is the identity.
 
 ```bash
 git clone <your-project-repo> ~/work/project
-git clone https://github.com/Ziad-Jreij/ahead.git ~/ahead && (cd ~/ahead && npm install)
+git clone https://github.com/Ziad-Jreij/mergeahead.git ~/mergeahead && (cd ~/mergeahead && npm install)
 
 # put these two in your shell profile
 export AHEAD_TOKEN=<the same hex string>
 export AHEAD_SERVER=http://<vm-ip>:4000
 
-node ~/ahead/bin/ahead.js connect ~/work/project alice team-project "$AHEAD_SERVER"
+node ~/mergeahead/bin/ahead.js connect ~/work/project alice team-project "$AHEAD_SERVER"
 ```
 
 Your colleague runs the same with their own username. **The third argument
@@ -245,14 +245,14 @@ From inside your project, once:
 
 ```bash
 cd ~/work/project
-node ~/ahead/bin/ahead.js init --project
+node ~/mergeahead/bin/ahead.js init --project
 ```
 
 That writes the two hooks (SessionStart and PreToolUse) into
 `.claude/settings.local.json`, which is gitignored, so it stays on your machine.
 Open Claude Code in `~/work/project` and run `/hooks` to confirm both are registered.
 
-**Uninstall** is `node ~/ahead/bin/ahead.js init --project --remove`. The hooks never block an edit on any path —
+**Uninstall** is `node ~/mergeahead/bin/ahead.js init --project --remove`. The hooks never block an edit on any path —
 worst case, they stay silent.
 
 Optional extras, not needed for the test: the dashboard

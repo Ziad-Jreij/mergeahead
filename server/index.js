@@ -339,7 +339,7 @@ function reapTasks(repo, repoId) {
 //               so we say so rather than pretending to be precise.
 //
 // Deliberately NOT suppressed: a cross-branch overlap is still a real conflict.
-// Catching it early is the entire point of Ahead. Horizon changes the urgency
+// Catching it early is the entire point of Merge Ahead. Horizon changes the urgency
 // and the advice, never whether we report it.
 function horizonFor(a, b) {
   if (!a || !b) return "unsure";
@@ -700,7 +700,7 @@ restore();
 
 httpServer.on("error", (err) => {
   if (err.code === "EADDRINUSE") {
-    console.error(`[ahead] port ${PORT} is already in use. Is Ahead already running? Set PORT to use another.`);
+    console.error(`[ahead] port ${PORT} is already in use. Is Merge Ahead already running? Set PORT to use another.`);
   } else {
     console.error(`[ahead] server error: ${err.message}`);
   }
@@ -709,7 +709,7 @@ httpServer.on("error", (err) => {
 
 httpServer.listen(PORT, BIND_HOST, () => {
   const where = isLoopback(BIND_HOST) ? "localhost" : BIND_HOST;
-  console.log(`Ahead sync server on http://${where}:${PORT}`);
+  console.log(`Merge Ahead sync server on http://${where}:${PORT}`);
   if (!isLoopback(BIND_HOST) && !SHARED_TOKEN) {
     console.warn(`[ahead] WARNING: listening on ${BIND_HOST} with no AHEAD_TOKEN - anyone who can reach this port can read your team's uncommitted code.`);
   } else {

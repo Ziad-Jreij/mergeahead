@@ -1,13 +1,13 @@
-# Contributing to Ahead
+# Contributing to Merge Ahead
 
-Thanks for helping. Ahead is small on purpose: plain Node, no build step, and a test
+Thanks for helping. Merge Ahead is small on purpose: plain Node, no build step, and a test
 suite that runs offline in a couple of minutes.
 
 ## Setup
 
 ```bash
-git clone https://github.com/Ziad-Jreij/ahead.git
-cd ahead
+git clone https://github.com/Ziad-Jreij/mergeahead.git
+cd mergeahead
 npm install
 npm test          # both suites, offline; must pass before you open a PR
 npm run demo      # see agent mode working on a realistic repo
@@ -17,7 +17,7 @@ Requirements: Node 20+ and git. Claude Code is only needed to try the hooks by h
 
 ## The one rule
 
-**Ahead never acts on anyone's code.** It reads git and reports. No writes to a
+**Merge Ahead never acts on anyone's code.** It reads git and reports. No writes to a
 working tree, no git commands that write, no commands sent to an editor or agent. The
 strongest thing a hook may do is return `permissionDecision: "ask"`, which hands the
 decision to a person. PRs that cross this line won't be merged, however useful they

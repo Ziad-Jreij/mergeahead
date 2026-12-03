@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ahead — SessionStart briefing wrapper.
+# Merge Ahead — SessionStart briefing wrapper.
 #
 # Thin on purpose: the work is in session-start.js. This exists only so a
 # missing node, or a crash, degrades to "no briefing" rather than to a hook

@@ -1,16 +1,16 @@
-# How Ahead works
+# How Merge Ahead works
 
-Ahead has one job: make every working tree's **uncommitted** work visible to the
+Merge Ahead has one job: make every working tree's **uncommitted** work visible to the
 other agents and people working on the same repository, early enough to change
 course. It does that with four small pieces and one hard rule.
 
-## The rule: Ahead never acts
+## The rule: Merge Ahead never acts
 
-Ahead reads git and reports. It never edits a file, never runs a git command that
+Merge Ahead reads git and reports. It never edits a file, never runs a git command that
 writes, never sends a command to an editor or an agent. The only things that act are
 the agents themselves and the person running them.
 
-The most Ahead ever does is **ask**. When an edit overlaps another agent's lines, the
+The most Merge Ahead ever does is **ask**. When an edit overlaps another agent's lines, the
 pre-edit hook returns `permissionDecision: "ask"`, and Claude Code hands the decision
 to the human. That rule is enforced in code review and in CI. The workflow fails if
 the advisor or contract modules import `fs` or `child_process`.

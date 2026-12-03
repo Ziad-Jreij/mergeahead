@@ -60,7 +60,7 @@ The precedent: CI/CD became a category everyone pays for because commit velocity
 outran manual integration. Same dynamic, one layer earlier — **generation
 velocity has outrun human coordination.**
 
-**The narrow, defensible claim:** Ahead prevents a class of integration defect
+**The narrow, defensible claim:** Merge Ahead prevents a class of integration defect
 that no current tool can catch, because the conflict is not textual, spans
 branches, and every existing check is scoped to one branch at a time. Git, CI and
 code review all pass. The system still breaks.
@@ -132,7 +132,7 @@ security-vendor problem.
 
 **Mitigation:** the **prevented-break log**, built in Phase 1, not bolted on
 later. Every injection records what the agent was about to write, what it was
-warned about, and what it wrote instead. Rolled up into *"Ahead prevented 14
+warned about, and what it wrote instead. Rolled up into *"Merge Ahead prevented 14
 contract breaks this quarter"* with links to real diffs.
 
 The evidence artifact and the renewal artifact are the same thing. That is why it
@@ -331,7 +331,7 @@ is the only ROI arithmetic that lands.*
 
 ### Tier 2 — Critic (usage-based add-on)
 
-A developer opts in and Ahead reviews their work in progress — **choosing their
+A developer opts in and Merge Ahead reviews their work in progress — **choosing their
 own model, billed on usage**, or bringing their own API key.
 
 **This must not be another AI code reviewer.** That market is crowded and we
@@ -344,7 +344,7 @@ would lose. The differentiator is the only thing we have that no reviewer does:
 *"This assumes `Session.user`, which alice/sso is removing."*
 
 Strategically this earns its place by fixing **R4**: contract catches may be
-occasional, but the critic runs on every change, so Ahead stays installed until
+occasional, but the critic runs on every change, so Merge Ahead stays installed until
 the rare catch arrives. Commercially it is clean — usage-based, cost passed
 through, no margin risk, and BYO-key removes the enterprise objection entirely.
 

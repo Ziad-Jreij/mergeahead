@@ -1,4 +1,4 @@
-// Ahead — PreToolUse slow path (docs/design/roadmap.md Phase 1.4).
+// Merge Ahead — PreToolUse slow path (docs/design/roadmap.md Phase 1.4).
 //
 // Only reached when hooks/pre-edit.sh has already found that the edit mentions
 // a symbol in flight somewhere on the team. That gate is deliberately crude, so
@@ -11,10 +11,10 @@
 //         which the developer's agent sees and can act on.
 //
 // WE NEVER DENY. No "deny", no exit 2, ever. Contract warnings are advisory:
-// Ahead reports, the developer's own agent decides. The one escalation is the
+// Merge Ahead reports, the developer's own agent decides. The one escalation is the
 // agent-mode guard (hooks/overlap.js): when this edit overlaps lines another
 // agent has uncommitted, it returns permissionDecision "ask", which hands the
-// decision to the HUMAN. Ahead itself still changes nothing.
+// decision to the HUMAN. Merge Ahead itself still changes nothing.
 //
 // Any failure exits 0 silently. A coordination tool must never be the reason
 // somebody cannot edit their own file.
@@ -70,12 +70,12 @@ function render(hits) {
     lines.push(line);
   }
 
-  return `Ahead — contracts in flight on other branches that this edit depends on:
+  return `Merge Ahead — contracts in flight on other branches that this edit depends on:
 
 ${lines.join("\n")}
 
 Write against the new shape rather than the one currently in this working tree.
-This is advisory: Ahead has read-only access and has changed nothing.`;
+This is advisory: Merge Ahead has read-only access and has changed nothing.`;
 }
 
 // Soft notes ("another agent is elsewhere in this file") are said once per

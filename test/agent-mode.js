@@ -239,7 +239,7 @@ async function initCase() {
 
   ahead("init", "--remove");
   s = JSON.parse(readFileSync(file, "utf8"));
-  assert(!JSON.stringify(s).includes("pre-edit.sh") && JSON.stringify(s).includes("my-hook"), "init --remove takes out only Ahead's hooks");
+  assert(!JSON.stringify(s).includes("pre-edit.sh") && JSON.stringify(s).includes("my-hook"), "init --remove takes out only Merge Ahead's hooks");
 
   writeFileSync(file, "{ not json");
   let refused = false;

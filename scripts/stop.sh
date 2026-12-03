@@ -4,7 +4,7 @@
 #   bash scripts/stop.sh
 #
 # Reads .ahead-pids and stops only those processes, after checking each one is
-# actually an Ahead process — so a recycled pid belonging to something else is
+# actually an Merge Ahead process — so a recycled pid belonging to something else is
 # never killed.
 
 set -uo pipefail
@@ -19,7 +19,7 @@ if [ ! -f "$PIDFILE" ]; then
   exit 0
 fi
 
-# Confirm the pid still belongs to the Ahead process we started before signalling.
+# Confirm the pid still belongs to the Merge Ahead process we started before signalling.
 is_ours() {
   local pid="$1"
   [ -r "/proc/$pid/cmdline" ] || return 1
@@ -58,4 +58,4 @@ done < "$PIDFILE"
 
 rm -f "$PIDFILE"
 echo
-echo "Ahead stopped ($stopped stopped, $skipped already gone). Logs kept in .ahead-logs/"
+echo "Merge Ahead stopped ($stopped stopped, $skipped already gone). Logs kept in .ahead-logs/"
