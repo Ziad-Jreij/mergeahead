@@ -897,7 +897,7 @@ function render(state) {
   const filesEl = $("files");
   if (!fileRows.length) {
     if (!filesEl.querySelector(".empty")) {
-      filesEl.innerHTML = `<div class="empty">No uncommitted work right now.<br>
+      filesEl.innerHTML = `<div class="empty">No work in progress right now.<br>
         Edit a file in a watched repo and it appears here.</div>`;
     }
   } else {

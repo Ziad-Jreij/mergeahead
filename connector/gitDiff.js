@@ -130,10 +130,32 @@ export function parseDiff(diffText, { maxPatchChars = MAX_PATCH_CHARS } = {}) {
 // `exclude` is a list of repo-relative directories to ignore entirely. `ahead
 // up` passes the nested worktrees (Claude Code puts them under
 // .claude/worktrees/), which would otherwise be reported as this tree's work.
-export async function getPendingChanges(repoPath, { exclude = [], untracked = true } = {}) {
+// What this tree has changed and not yet landed.
+//
+// Team mode: against HEAD, the uncommitted work (committed work is the
+// contract registry's, via getBranchDiff).
+//
+// Agent mode (`baseWorktree`, the main checkout): against the point where this
+// branch left the main checkout's history. An agent that commits as it goes
+// stays visible until its branch is merged, instead of dropping out of view
+// at its first commit. Hunk coordinates are then relative to that shared
+// branch point, which is also the right thing to compare agents in.
+export async function branchPoint(repoPath, baseWorktree) {
+  if (!baseWorktree) return "HEAD";
+  try {
+    const mainHead = (await git(baseWorktree, ["rev-parse", "HEAD"])).trim();
+    const base = (await git(repoPath, ["merge-base", "HEAD", mainHead])).trim();
+    return base || "HEAD";
+  } catch {
+    return "HEAD"; // unrelated histories, or no commits yet
+  }
+}
+
+export async function getPendingChanges(repoPath, { exclude = [], untracked = true, baseWorktree = null } = {}) {
   let tracked = [];
   try {
-    const diff = await git(repoPath, ["diff", "HEAD", "--unified=0"]);
+    const base = await branchPoint(repoPath, baseWorktree);
+    const diff = await git(repoPath, ["diff", base, "--unified=0"]);
     tracked = parseDiff(diff);
   } catch {
     // No commits yet, not a repo, git missing — report a clean tree rather than

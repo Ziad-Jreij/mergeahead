@@ -62,7 +62,7 @@ export function agentsBriefing(state, cwd) {
   });
   return (
     `Merge Ahead: other coding agents are working in this repository right now, each in its own git worktree. ` +
-    `Their uncommitted changes:\n\n${lines.join("\n")}\n\n` +
+    `Their changes in progress (not merged yet):\n\n${lines.join("\n")}\n\n` +
     (changed.length
       ? `They are changing code other files may depend on:\n\n${changed.slice(0, 8).map((s) =>
           `- \`${s.name}\` in \`${s.file}\` (${s.username}): ${s.kind === "removed" ? "removed" : s.kind === "renamed" ? `renamed: \`${s.after}\`` : `now \`${s.after}\``}`

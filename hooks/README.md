@@ -77,7 +77,7 @@ This is advisory: Merge Ahead has read-only access and has changed nothing.
 ```
 
 **3. Code another agent is changing in a different file (agent mode).** The same idea
-as the contract guard, for uncommitted work. [`server/symbols.js`](../server/symbols.js)
+as the contract guard, for work in progress. [`server/symbols.js`](../server/symbols.js)
 reads each other agent's diff for definitions it removed, renamed or re-signed; the
 names go into the gate's `symbols.txt`, and [`crossfile.js`](crossfile.js) reports any
 that the edit uses in a different file, with the definition before and after. A note,

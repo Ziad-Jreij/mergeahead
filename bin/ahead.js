@@ -148,7 +148,9 @@ async function up(flags) {
       process.execPath,
       [join(ROOT, "connector", "index.js"), wt.path, wt.name, repoId, url],
       {
-        env: { ...process.env, AHEAD_LOCAL: "1", AHEAD_EXCLUDE: exclude },
+        // AHEAD_BASE_WORKTREE: compare against where this branch left the main
+        // checkout, so committed work stays visible until it is merged.
+        env: { ...process.env, AHEAD_LOCAL: "1", AHEAD_EXCLUDE: exclude, AHEAD_BASE_WORKTREE: mainPath },
         stdio: ["ignore", "pipe", "pipe"],
       }
     );

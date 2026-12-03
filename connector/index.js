@@ -21,6 +21,7 @@ import {
   getBranchDiff,
   getMergedBranches,
   isPushed,
+  branchPoint,
 } from "./gitDiff.js";
 import { write as writeMirror, clear as clearMirror } from "./mirror.js";
 import { compilePrivate, redact } from "./privacy.js";
@@ -47,6 +48,9 @@ const excludeAbs = (() => {
     return [];
   }
 })();
+// Agent mode: the main checkout. Each worktree reports everything it has not
+// yet merged into it, committed or not (gitDiff.js getPendingChanges).
+const baseWorktree = process.env.AHEAD_BASE_WORKTREE || null;
 const excludeRel = excludeAbs
   .map((p) => relative(repoPath, p))
   .filter((r) => r && !r.startsWith("..") && !isAbsolute(r));
@@ -150,7 +154,7 @@ async function reportContracts(force = false) {
 
 async function report() {
   const [rawChanges, head, branch, base] = await Promise.all([
-    getPendingChanges(repoPath, { exclude: excludeRel }),
+    getPendingChanges(repoPath, { exclude: excludeRel, baseWorktree }),
     getHead(repoPath),
     getBranch(repoPath),
     getBaseInfo(repoPath),
@@ -250,8 +254,18 @@ socket.on("connect_error", (e) =>
 //
 // reportContracts(true) runs on connect and sets lastContractIdentity from the
 // same git read it reports on, so there is no gap between "known" and "sent".
+// Agent mode: the commit this branch left the main checkout at. When it moves
+// (the main checkout merged this branch, or this branch was rebased), what
+// this worktree has "in progress" changes without any file here changing.
+let lastBranchPoint = null;
+
 async function pollGitIdentity() {
   if (lastContractIdentity === null) return; // connect-time report not done yet
+  if (baseWorktree) {
+    const bp = await branchPoint(repoPath, baseWorktree);
+    if (lastBranchPoint !== null && bp !== lastBranchPoint) schedule();
+    lastBranchPoint = bp;
+  }
   const [branch, head, pushed] = await Promise.all([getBranch(repoPath), getHead(repoPath), isPushed(repoPath)]);
   const identity = identityOf(branch, head, pushed);
   if (identity !== lastContractIdentity) {

@@ -126,7 +126,7 @@ server.registerTool(
   {
     title: "Get teammate changes",
     description:
-      "Live uncommitted working-tree changes for everyone on this repo except you. Use this BEFORE writing code, to avoid generating changes that collide with a teammate's in-progress work.",
+      "Live changes in progress (not merged yet) for everyone on this repo except you. Use this BEFORE writing code, to avoid generating changes that collide with a teammate's in-progress work.",
     inputSchema: {},
   },
   async () => {
@@ -152,7 +152,7 @@ server.registerTool(
   {
     title: "Who's editing this file",
     description:
-      "Which teammates have uncommitted changes in a given file right now. Check this before you edit or refactor a file.",
+      "Which agents or teammates have changes in progress in a given file right now. Check this before you edit or refactor a file.",
     inputSchema: {
       file: z
         .string()
@@ -208,7 +208,7 @@ server.registerTool(
   {
     title: "Check files before editing",
     description:
-      "Before you start a change, pass every file you plan to edit or create. For each one, returns which other agents or teammates have uncommitted changes in it right now, at which lines, and a short excerpt of their diff. 'clear' means nobody else is in that file. Use this when planning a multi-file change so you can avoid, or deliberately coordinate with, work already in progress.",
+      "Before you start a change, pass every file you plan to edit or create. For each one, returns which other agents or teammates have work in progress changes in it right now, at which lines, and a short excerpt of their diff. 'clear' means nobody else is in that file. Use this when planning a multi-file change so you can avoid, or deliberately coordinate with, work already in progress.",
     inputSchema: {
       files: z
         .array(z.string())
@@ -246,7 +246,7 @@ server.registerTool(
     return text({
       me: asWho,
       results,
-      note: "Merge Ahead is read-only. 'in use' means another agent's uncommitted work: avoid their lines, or tell the user before changing them.",
+      note: "Merge Ahead is read-only. 'in use' means another agent's work in progress (not merged yet): avoid their lines, or tell the user before changing them.",
     });
   }
 );
@@ -256,7 +256,7 @@ server.registerTool(
   {
     title: "Current conflicts",
     description:
-      "All detected conflicts between developers' uncommitted work on this repo, with severity and the reason.",
+      "All detected conflicts between everyone's work in progress on this repo, with severity and the reason.",
     inputSchema: {},
   },
   async () => {

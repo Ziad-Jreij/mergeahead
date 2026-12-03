@@ -155,7 +155,7 @@ export function fallbackTask(pipelineState, conflict) {
     severity: conflict.level,
     // Who the prompt below is written to ("you" in it). Additive.
     promptFor: nameOf(conflict.between[0]),
-    prompt: `${crowd ? `You, ${listed} all` : `You and ${listed} both`} have uncommitted changes to \`${conflict.file}\`.
+    prompt: `${crowd ? `You, ${listed} all` : `You and ${listed} both`} have changes in progress to \`${conflict.file}\`.
 
 ${conflict.reason}
 
@@ -206,8 +206,8 @@ export function proposeAdvisories(pipelineState) {
         between: [u.username, u.owner],
         severity: "soft",
         promptFor: u.username,
-        prompt: `Another coding agent, ${u.owner}, is ${did} \`${u.name}\` in \`${u.definedIn}\` and has not committed yet:${change}\n\n` +
-          `My uncommitted change to \`${u.file}\` uses \`${u.name}\`. Check every place my changes use it. ` +
+        prompt: `Another coding agent, ${u.owner}, is ${did} \`${u.name}\` in \`${u.definedIn}\` and has not merged it yet:${change}\n\n` +
+          `My change to \`${u.file}\`, also not merged yet, uses \`${u.name}\`. Check every place my changes use it. ` +
           `Make them work with ${u.owner}'s new version, or tell me why they can't. ` +
           `Do not edit \`${u.definedIn}\`; that is ${u.owner}'s work. Then summarize what you changed.`,
         status: "open",

@@ -271,7 +271,7 @@ async function aheadUpCase() {
   const cache = join(base, "cache");
   // AHEAD_TOKEN set, as it is for anyone who also uses team mode: connectors,
   // the terminal feed and viewers must all still get in.
-  const env = { ...process.env, AHEAD_CACHE_DIR: cache, AHEAD_WORKTREE_POLL_MS: "500", AHEAD_REFINE_DEBOUNCE_MS: "100", AHEAD_REFINE_MAX_WAIT_MS: "300", AHEAD_TOKEN: "agent-token" };
+  const env = { ...process.env, AHEAD_CACHE_DIR: cache, AHEAD_WORKTREE_POLL_MS: "500", AHEAD_GIT_POLL_MS: "250", AHEAD_REFINE_DEBOUNCE_MS: "100", AHEAD_REFINE_MAX_WAIT_MS: "300", AHEAD_TOKEN: "agent-token" };
   delete env.PORT;
   const up = spawn(process.execPath, [join(ROOT, "bin/ahead.js"), "up", "--port", "4107"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
@@ -404,6 +404,18 @@ async function aheadUpCase() {
     assert(!snap.tasks.some((t) => (t.key || "").startsWith("advice:branch:")), "agent mode gives no 'different branch' advice");
     await until(() => out.includes("src/auth.py") && out.includes("overlapping lines"), "the terminal to report the collision");
     assert(true, "ahead up prints the collision in the terminal");
+
+    // An agent that commits as it goes stays visible until its branch is merged.
+    const inBilling = (...a) => execFileSync("git", a, { cwd: billing, encoding: "utf8" });
+    inBilling("add", "-A");
+    inBilling("commit", "-qm", "billing: strict login");
+    await sleep(1500); // several git polls: the commit is seen
+    const billingNow = () => snap.devs.find((d) => d.username === "billing");
+    assert(billingNow().changes.some((c) => c.file === "src/auth.py") && snap.conflicts.some((c) => c.file === "src/auth.py" && c.level === "hard"),
+      "an agent's committed work stays visible, and still collides, until it is merged");
+    git("merge", "-q", "--no-edit", "worktree-billing");
+    await until(() => billingNow().changes.length === 0, "billing's work to leave once merged", 8000);
+    assert(!snap.conflicts.some((c) => c.between.includes("billing")), "once its branch is merged into the main checkout, an agent's work is no longer in progress");
 
     // A new worktree appears while running, and is picked up.
     git("worktree", "add", "-q", ".claude/worktrees/docs", "-b", "worktree-docs");

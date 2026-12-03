@@ -56,7 +56,7 @@ When you open another session in the `ratelimit` worktree, the SessionStart hook
 gives the agent this before it reads your first message:
 
 ```
-Merge Ahead: other coding agents are working in this repository right now, each in its own git worktree. Their uncommitted changes:
+Merge Ahead: other coding agents are working in this repository right now, each in its own git worktree. Their changes in progress (not merged yet):
 
 - `discounts` (branch `worktree-discounts`): `src/api.py`, `src/checkout.py`, `src/discounts.py`
 - `sso` (branch `worktree-sso`): `src/auth.py`, `src/sso.py`
@@ -80,7 +80,7 @@ interrupt anyone. It gives the agent a note, once per session, and the edit goes
 ````
 Merge Ahead: another agent is working in `src/api.py` right now.
 
-- Agent `discounts` (branch `worktree-discounts`) has uncommitted changes at line 15. Your edit is in a different part of the file.
+- Agent `discounts` (branch `worktree-discounts`) has changes in progress at line 15. Your edit is in a different part of the file.
   Their change so far:
 ```diff
 @@ -15 +15 @@ def post_checkout(request):
@@ -98,7 +98,7 @@ Merge Ahead is read-only and has changed nothing.
 rewritten. The pre-edit hook returns `permissionDecision: "ask"`, so Claude Code
 pauses and shows you:
 
-> Merge Ahead: agent "sso" has uncommitted changes in src/auth.py at lines 5–13, and this
+> Merge Ahead: agent "sso" has changes in progress in src/auth.py at lines 5–13, and this
 > edit overlaps them. Allowing both means a merge conflict later.
 
 The agent gets `sso`'s actual change at the same moment, so whichever way you answer
@@ -107,7 +107,7 @@ it knows what it is working around:
 ````
 Merge Ahead: another agent is working in `src/auth.py` right now.
 
-- Agent `sso` (branch `worktree-sso`) has uncommitted changes at lines 5–13, and your edit overlaps those lines.
+- Agent `sso` (branch `worktree-sso`) has changes in progress at lines 5–13, and your edit overlaps those lines.
   Their change so far:
 ```diff
 @@ -4,0 +5 @@ from .store import users
@@ -155,7 +155,7 @@ takes. The hook spots the name in the edit and tells the agent, once per session
 ```
 Merge Ahead: this edit uses code that another agent is changing in a different file.
 
-- `login` in `src/auth.py`: agent `sso` (branch `worktree-sso`) changed its signature, not committed yet.
+- `login` in `src/auth.py`: agent `sso` (branch `worktree-sso`) changed its signature, not merged yet.
     before: def login(email: str, password: str) -> User | None:
     after:  def login(token: str) -> User | None:
 
@@ -189,7 +189,7 @@ an agent can ask about every file it intends to touch before it starts. This is
         "diffExcerpt": "@@ -4,0 +5 @@ from .orders import Order …" }] },
     { "file": "src/ratelimit.py", "status": "clear", "others": [] }
   ],
-  "note": "Merge Ahead is read-only. 'in use' means another agent's uncommitted work: avoid their lines, or tell the user before changing them."
+  "note": "Merge Ahead is read-only. 'in use' means another agent's work in progress (not merged yet): avoid their lines, or tell the user before changing them."
 }
 ```
 

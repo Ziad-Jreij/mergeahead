@@ -59,7 +59,7 @@ export function renderUses(hits) {
     const change = s.after
       ? `    before: ${s.before}\n    after:  ${s.after}`
       : `    was: ${s.before}`;
-    return `- \`${s.name}\` in \`${s.file}\`: ${who} ${did}, not committed yet.\n${change}`;
+    return `- \`${s.name}\` in \`${s.file}\`: ${who} ${did}, not merged yet.\n${change}`;
   });
   if (hits.length > MAX_SHOWN) lines.push(`- and ${hits.length - MAX_SHOWN} more.`);
   return (

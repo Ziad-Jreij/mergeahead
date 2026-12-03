@@ -181,8 +181,8 @@ export function renderOverlap(ov) {
       : o.binary
       ? "has changed this binary file"
       : span
-      ? `has uncommitted changes at ${span}`
-      : "has uncommitted changes in it";
+      ? `has changes in progress at ${span}`
+      : "has changes in progress in it";
     const branch = o.branch ? ` (branch \`${o.branch}\`)` : "";
     let line = `- Agent \`${o.username}\`${branch} ${where}`;
     line += o.hard
@@ -212,7 +212,7 @@ export function renderOverlap(ov) {
     const span = who.length === 1 && !who[0].untracked ? spanOf(who[0].hunks || []) : "";
     const at = span ? ` at ${span}` : "";
     reason =
-      `Merge Ahead: agent ${names} has uncommitted changes in ${ov.file}${at}, and this edit overlaps them. ` +
+      `Merge Ahead: agent ${names} has changes in progress in ${ov.file}${at}, and this edit overlaps them. ` +
       `Allowing both means a merge conflict later.`;
   }
   return { context, reason };

@@ -1,6 +1,6 @@
 # How Merge Ahead works
 
-Merge Ahead has one job: make every working tree's **uncommitted** work visible to the
+Merge Ahead has one job: make every working tree's **work in progress** visible to the
 other agents and people working on the same repository, early enough to change
 course. It does that with four small pieces and one hard rule.
 
@@ -22,7 +22,7 @@ the advisor or contract modules import `fs` or `child_process`.
 ┌──────────────────────────────┐     ┌──────────────────────────┐    ┌───────────────────┐
 │ connector/index.js           │     │ server/index.js          │    │ dashboard/        │
 │  watch files (chokidar)      │────▶│  state per repo room     │───▶│ ahead up terminal │
-│  git diff HEAD + new files   │ ws  │  overlaps (conflicts.js) │ ws │ MCP (mcp.js)      │
+│  git diff <base> + new files │ ws  │  overlaps (conflicts.js) │ ws │ MCP (mcp.js)      │
 │  privacy filter              │◀────│  advisor tasks           │    └───────────────────┘
 │  writes the local mirror     │     │  contract registry       │
 └──────────────┬───────────────┘     └──────────────────────────┘
@@ -38,8 +38,13 @@ the advisor or contract modules import `fs` or `child_process`.
 
 ### Connector (`connector/`)
 
-One per working tree. On every file change (debounced 400 ms) it runs
-`git diff HEAD --unified=0`, lists untracked files, and sends a list of changes:
+One per working tree. On every file change (debounced 400 ms), and when the git poll
+sees a commit or a moved branch point, it runs `git diff <base> --unified=0`, lists
+untracked files, and sends a list of changes. `<base>` is `HEAD` in team mode (the
+uncommitted work; committed work goes to the contract registry). In agent mode it is
+the commit where the branch left the main checkout (`git merge-base HEAD <main
+checkout's HEAD>`), so an agent that commits as it goes stays visible until its branch
+is merged, and every agent is compared from the same branch point.
 
 ```js
 { file: "src/auth.py",
@@ -161,7 +166,7 @@ worktree is answered for that worktree's agent. Tools:
 | Tool | Returns |
 |---|---|
 | `check_files(files[])` | for each file: `clear`, or who else is in it, at which lines, with a diff excerpt |
-| `whos_editing(file)` | everyone with uncommitted changes in one file |
+| `whos_editing(file)` | everyone with changes in progress in one file |
 | `get_teammate_changes()` | every other participant's pending files |
 | `current_conflicts()` | all detected overlaps, and the ones involving you |
 | `my_open_tasks()` | advisor tasks for you, with paste-ready prompts |

@@ -118,7 +118,7 @@ instructions:
 
 > When the `merge-ahead` MCP server is available, call its `check_files` tool with the
 > files you plan to edit before you start a change. A file reported "in use" has
-> uncommitted changes from another agent: avoid their lines, or tell the user before
+> changes in progress from another agent: avoid their lines, or tell the user before
 > changing them.
 
 ### The MCP tools
@@ -126,7 +126,7 @@ instructions:
 | Tool | What it answers |
 |---|---|
 | `check_files(files)` | For each file you plan to touch: "clear", or "in use" with who, which lines, and an excerpt of their diff |
-| `whos_editing(file)` | Who has uncommitted changes in one file |
+| `whos_editing(file)` | Who has changes in progress in one file |
 | `current_conflicts` | Every collision in the room |
 | `get_teammate_changes`, `my_open_tasks`, `claim_my_task` | Team mode (see [team-mode.md](team-mode.md)) |
 

@@ -262,7 +262,7 @@ async function main() {
   await kase("A1", "a room with no agents shows the agent-mode empty state", async () => {
     await page.goto(url("empty-room"));
     check((await page.eval(text("#people .empty"))).includes("No worktrees yet"), "no empty state for agents");
-    check((await page.eval(text("#files .empty"))).includes("No uncommitted work"), "no empty state for files");
+    check((await page.eval(text("#files .empty"))).includes("No work in progress"), "no empty state for files");
     check((await page.eval(text("#spread"))) === "0 agents", "spread: " + (await page.eval(text("#spread"))));
   });
 

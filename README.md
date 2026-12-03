@@ -22,7 +22,8 @@ limiting edits `login()` as well. Neither knows about the other, both finish
 confidently, and you find the conflict at merge time, after both have spent their
 tokens on work that now has to be untangled by hand.
 
-Merge Ahead watches the uncommitted changes in every worktree. Before an agent edits
+Merge Ahead watches every worktree's work in progress, committed or not, until it is
+merged. Before an agent edits
 code that another agent is already changing, it shows that agent the other diff. When
 the two edits would conflict, it asks you first.
 
@@ -97,7 +98,7 @@ Merge Ahead is watching 4 worktrees of acme-shop.
 
 **When `ratelimit` goes to edit `login()`, Claude Code pauses and asks you:**
 
-> Merge Ahead: agent "sso" has uncommitted changes in src/auth.py at lines 5–13, and this
+> Merge Ahead: agent "sso" has changes in progress in src/auth.py at lines 5–13, and this
 > edit overlaps them. Allowing both means a merge conflict later.
 
 **At the same moment, the agent is shown what `sso` changed,** so it can adapt instead
@@ -106,7 +107,7 @@ of guessing:
 ````
 Merge Ahead: another agent is working in `src/auth.py` right now.
 
-- Agent `sso` (branch `worktree-sso`) has uncommitted changes at lines 5–13, and your edit overlaps those lines.
+- Agent `sso` (branch `worktree-sso`) has changes in progress at lines 5–13, and your edit overlaps those lines.
   Their change so far:
 ```diff
 -def login(email: str, password: str) -> User | None:
@@ -124,7 +125,7 @@ that `sso` is changing that function:
 ```
 Merge Ahead: this edit uses code that another agent is changing in a different file.
 
-- `login` in `src/auth.py`: agent `sso` (branch `worktree-sso`) changed its signature, not committed yet.
+- `login` in `src/auth.py`: agent `sso` (branch `worktree-sso`) changed its signature, not merged yet.
     before: def login(email: str, password: str) -> User | None:
     after:  def login(token: str) -> User | None:
 ```
@@ -152,8 +153,9 @@ The complete walkthrough, with every output, is in [docs/example.md](docs/exampl
             each agent's hooks read it: no network, a few milliseconds per edit
 ```
 
-1. **One connector per worktree** runs `git diff HEAD`, plus new files, whenever files
-   change, and reports which lines changed.
+1. **One connector per worktree** compares the worktree with the point where its branch
+   left the main checkout, whenever files change or the agent commits, and reports which
+   lines changed. Committed work stays visible until it is merged.
 2. **The server** inside `ahead up` listens on `127.0.0.1` only. It works out which
    changes would conflict, using the same rules git uses when it merges, and keeps a
    small local file per worktree up to date.
@@ -186,8 +188,8 @@ described in [docs/agents.md](docs/agents.md).
   Code. It asks whenever another worktree has uncommitted changes to the file, and it
   simulates merges of the worktrees' committed branches. Merge Ahead compares lines, so
   an edit elsewhere in the file is a note rather than a question; it shows the agent
-  the other agent's diff; and it flags cross-file breaks. clash also covers work agents
-  have already committed on their branches, which Merge Ahead's agent mode does not yet.
+  the other agent's diff; and it flags cross-file breaks. Both see work that is
+  committed on a branch but not merged yet.
 - **[foremerge](https://github.com/naw103/foremerge)** and
   **[mcp_agent_mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust)** have
   agents declare their intent or reserve files through MCP before they work. Merge
@@ -266,9 +268,9 @@ and tested. See [docs/team-mode.md](docs/team-mode.md).
 Version 0.1 covers the check before edits, cross-file breaks, the dashboard and the
 agent integrations. Next:
 
-- **Committed work on agents' branches.** Today agent mode compares each worktree with
-  its own last commit, so an agent that commits as it goes drops out of view until it
-  merges. Comparing against the branch point closes that gap.
+- **When the main branch moves.** After you merge one agent's branch, the others are
+  still compared with the point where they started. Telling an agent that code it is
+  changing has since changed on the main branch is next.
 - **Task scopes**, which tell each agent which files it owns, and **session receipts**,
   which record what an agent changed and what it did not verify, so one person can
   supervise several agents without reading every line.
