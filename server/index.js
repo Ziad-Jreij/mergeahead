@@ -12,12 +12,26 @@ import { detectAll, detectAllSemantic } from "./conflicts.js";
 import { proposeTask, proposeAdvisories, taskKey } from "./advisor.js";
 import { summary as aiSummary, banner as aiBanner } from "./aiStatus.js";
 import * as store from "./store.js";
+import { checkRequest, parseList, isLoopback } from "./access.js";
 import { extractAll } from "./contracts.js";
 import { classifyModel, advisorModel, requestShape } from "./model.js";
 import { createRegistry, upsert as registryUpsert, remove as registryRemove, summary as registrySummary } from "./registry.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 4000;
+
+// Loopback by default: a server that streams uncommitted code should not be
+// reachable from the network unless someone asks for that. Team mode sets
+// AHEAD_HOST=0.0.0.0 (and AHEAD_TOKEN). Deliberately not $HOST - zsh sets that
+// to the machine's hostname, which would silently bind a public interface.
+const BIND_HOST = process.env.AHEAD_HOST || "127.0.0.1";
+const ALLOWED_ORIGINS = parseList(process.env.AHEAD_ALLOWED_ORIGINS);
+
+// "agents": one developer running several coding agents in parallel worktrees
+// (set by `ahead up`). "team": several people, each on their own machine.
+// The difference that matters: in agent mode every participant is on its own
+// branch BY DESIGN, so "X is on a different branch" is not advice worth giving.
+const MODE = process.env.AHEAD_MODE === "agents" ? "agents" : "team";
 
 // How long to wait after the last diff change before spending a model call on
 // semantic classification + advice. Keystrokes arrive far faster than this.
@@ -48,7 +62,29 @@ const OFFLINE_TTL_MS = Number(process.env.AHEAD_OFFLINE_TTL_MS || 8 * 60 * 60 * 
 
 const app = express();
 const httpServer = createServer(app);
-const io = new Server(httpServer, { cors: { origin: "*" } });
+const access = (req) =>
+  checkRequest(
+    { origin: req.headers.origin, host: req.headers.host },
+    { bindHost: BIND_HOST, allowedOrigins: ALLOWED_ORIGINS }
+  );
+
+// Same-origin only, unless AHEAD_ALLOWED_ORIGINS says otherwise. `allowRequest`
+// matters more than `cors`: CORS does not apply to WebSockets at all, so the
+// Origin check has to happen here. See server/access.js.
+const io = new Server(httpServer, {
+  cors: ALLOWED_ORIGINS.length ? { origin: ALLOWED_ORIGINS } : undefined,
+  allowRequest: (req, done) => {
+    const verdict = access(req);
+    if (!verdict.ok) console.warn(`[ahead] refused a connection: ${verdict.reason}`);
+    done(null, verdict.ok);
+  },
+});
+
+app.use((req, res, next) => {
+  const verdict = access(req);
+  if (verdict.ok) return next();
+  res.status(403).type("text/plain").send(`Forbidden: ${verdict.reason}\n`);
+});
 
 // Liveness + what the AI layer is actually doing, including estimated spend so
 // far. Curl this on the VM instead of guessing whether the key works.
@@ -155,6 +191,7 @@ function snapshot(repoId) {
 
   return {
     repoId,
+    mode: MODE,
     devs,
     trees,
     sameTree: Object.keys(trees).length <= 1,
@@ -174,7 +211,9 @@ function snapshot(repoId) {
     chat: repo.chat.slice(-100),
     // Non-null when the AI layer is degraded. The dashboard should say so out
     // loud rather than quietly showing weaker results.
-    aiNotice: aiBanner(),
+    // In agent mode the AI layer is optional extra polish, so "no key" is not
+    // worth a banner. A key that is present but failing still is.
+    aiNotice: MODE === "agents" && !process.env.ANTHROPIC_API_KEY ? null : aiBanner(),
   };
 }
 
@@ -354,6 +393,7 @@ function conflictGroups(conflicts) {
 function snapshotDevs(repo, repoId) {
   return {
     repoId,
+    mode: MODE,
     devs: Object.entries(repo.metaByDev).map(([devId, meta]) => ({
       devId,
       ...meta,
@@ -411,7 +451,7 @@ io.on("connection", (socket) => {
   // Identity is the username, not the socket id: a connector, that developer's
   // dashboard tab (?me=<username>) and their MCP server are all the same person
   // to the server, and stay so across reconnects.
-  socket.on("join", ({ repoId, username, asConnector, token, branch, remote, head, base }) => {
+  socket.on("join", ({ repoId, username, asConnector, token, branch, remote, head, base, worktree }) => {
     if (SHARED_TOKEN && token !== SHARED_TOKEN) {
       socket.emit("rejected", { reason: "bad or missing AHEAD_TOKEN" });
       return;
@@ -433,6 +473,10 @@ io.on("connection", (socket) => {
         online: true,
         lastSeen: Date.now(),
         pushedHead: repo.metaByDev[devId]?.pushedHead ?? null,
+        // Absolute path of the working tree. Only sent in agent mode (all on one
+        // machine), where the pre-edit hook needs it to tell which worktree an
+        // edit belongs to. Team connectors never send a local path.
+        worktree: typeof worktree === "string" ? worktree : repo.metaByDev[devId]?.worktree ?? null,
       };
       // Preserve pending work across a reconnect rather than blanking it.
       repo.pendingByDev[devId] = repo.pendingByDev[devId] || [];
@@ -654,9 +698,23 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 
 restore();
 
-httpServer.listen(PORT, () => {
-  console.log(`Ahead sync server on http://localhost:${PORT}`);
-  console.log(`[ahead] shared-token auth: ${SHARED_TOKEN ? "on" : "OFF (do not expose this port)"}`);
+httpServer.on("error", (err) => {
+  if (err.code === "EADDRINUSE") {
+    console.error(`[ahead] port ${PORT} is already in use. Is Ahead already running? Set PORT to use another.`);
+  } else {
+    console.error(`[ahead] server error: ${err.message}`);
+  }
+  process.exit(1);
+});
+
+httpServer.listen(PORT, BIND_HOST, () => {
+  const where = isLoopback(BIND_HOST) ? "localhost" : BIND_HOST;
+  console.log(`Ahead sync server on http://${where}:${PORT}`);
+  if (!isLoopback(BIND_HOST) && !SHARED_TOKEN) {
+    console.warn(`[ahead] WARNING: listening on ${BIND_HOST} with no AHEAD_TOKEN - anyone who can reach this port can read your team's uncommitted code.`);
+  } else {
+    console.log(`[ahead] shared-token auth: ${SHARED_TOKEN ? "on" : "off (localhost only)"}`);
+  }
   console.log(
     `[ahead] models — classify: ${classifyModel()} · advisor: ${advisorModel()}`
   );

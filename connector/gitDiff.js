@@ -1,8 +1,11 @@
 // Pure git helpers. No sockets, no watchers — just shell out to git and parse.
-// Keeping this side-effect-free (beyond the git read itself) makes it testable.
+// Keeping this side-effect-free (beyond reading git and the working tree) makes
+// it testable. Nothing here writes.
 
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { readFile, stat } from "fs/promises";
+import { join } from "path";
 
 const run = promisify(execFile);
 
@@ -65,15 +68,92 @@ export function parseDiff(diffText, { maxPatchChars = MAX_PATCH_CHARS } = {}) {
 }
 
 // Current working-tree changes vs HEAD, as [{ file, hunks:[{start,end}], summary }].
-export async function getPendingChanges(repoPath) {
+//
+// Includes brand-new untracked files. `git diff HEAD` skips them, and coding
+// agents create new files constantly - an agent adding `auth/tokens.py` while
+// another adds the same file is a collision the radar has to see.
+//
+// `exclude` is a list of repo-relative directories to ignore entirely. `ahead
+// up` passes the nested worktrees (Claude Code puts them under
+// .claude/worktrees/), which would otherwise be reported as this tree's work.
+export async function getPendingChanges(repoPath, { exclude = [], untracked = true } = {}) {
+  let tracked = [];
   try {
     const diff = await git(repoPath, ["diff", "HEAD", "--unified=0"]);
-    return parseDiff(diff);
+    tracked = parseDiff(diff);
   } catch {
     // No commits yet, not a repo, git missing — report a clean tree rather than
     // crashing the daemon.
+  }
+  const fresh = untracked ? await getUntrackedChanges(repoPath, { exclude }) : [];
+  return [...tracked, ...fresh].filter((c) => !isExcluded(c.file, exclude));
+}
+
+function isExcluded(file, exclude) {
+  return exclude.some((dir) => {
+    const d = dir.replace(/\/+$/, "");
+    return file === d || file.startsWith(d + "/");
+  });
+}
+
+// Untracked files are capped: a generated directory nobody ignored must not
+// turn one report into thousands of file reads.
+const MAX_UNTRACKED_FILES = 50;
+const MAX_UNTRACKED_BYTES = 512 * 1024;
+
+// A new file as a change: one hunk covering the whole file. Pure, for tests.
+export function synthesizeNewFile(file, buffer, { maxPatchChars = MAX_PATCH_CHARS } = {}) {
+  const head = buffer.subarray(0, 8000);
+  if (head.includes(0)) {
+    return { file, hunks: [{ start: 1, end: 1 }], summary: "new binary file", untracked: true };
+  }
+  const text = buffer.toString("utf8");
+  const lines = text.length ? text.replace(/\n$/, "").split("\n") : [];
+  const n = Math.max(lines.length, 1);
+  const patch = [`@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => "+" + l)]
+    .join("\n")
+    .slice(0, maxPatchChars);
+  return {
+    file,
+    hunks: [{ start: 1, end: n }],
+    summary: `new file, ${lines.length} line(s)`,
+    patch,
+    untracked: true,
+  };
+}
+
+export async function getUntrackedChanges(repoPath, { exclude = [] } = {}) {
+  let out;
+  try {
+    out = await git(repoPath, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  } catch {
     return [];
   }
+  const files = out
+    .split("\0")
+    .filter(Boolean)
+    // A trailing slash is a nested repository or worktree git refuses to
+    // descend into. Never this tree's own work.
+    .filter((f) => !f.endsWith("/"))
+    .filter((f) => !isExcluded(f, exclude))
+    .slice(0, MAX_UNTRACKED_FILES);
+
+  const changes = [];
+  for (const file of files) {
+    try {
+      const full = join(repoPath, file);
+      const st = await stat(full);
+      if (!st.isFile()) continue;
+      if (st.size > MAX_UNTRACKED_BYTES) {
+        changes.push({ file, hunks: [{ start: 1, end: 1 }], summary: "new file (large)", untracked: true });
+        continue;
+      }
+      changes.push(synthesizeNewFile(file, await readFile(full)));
+    } catch {
+      // Deleted between the listing and the read. Nothing to report.
+    }
+  }
+  return changes;
 }
 
 export async function getHead(repoPath) {

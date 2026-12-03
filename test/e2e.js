@@ -31,7 +31,7 @@ process.env.PORT = String(PORT);
 // key landed, this "stub" quietly re-enabled live API calls in the test suite.
 process.env.ANTHROPIC_API_KEY = "";
 
-const { httpServer } = await import("./server/index.js");
+const { httpServer } = await import("../server/index.js");
 
 function assert(cond, label) {
   if (!cond) {
@@ -386,8 +386,8 @@ def authenticate(credentials):
 `);
   git("commit", "-q", "-am", "migrate to sso");
 
-  const { getBranchDiff } = await import("./connector/gitDiff.js");
-  const { extractHeuristic, extractSemantic } = await import("./server/contracts.js");
+  const { getBranchDiff } = await import("../connector/gitDiff.js");
+  const { extractHeuristic, extractSemantic } = await import("../server/contracts.js");
 
   const changes = await getBranchDiff(repo);
   assert(changes.length === 1, "branch diff finds the changed file");
@@ -427,7 +427,7 @@ def authenticate(credentials):
 
   // A local-only repo (no origin) must still produce a merge-base, or contract
   // extraction silently covers nothing.
-  const { getBaseInfo } = await import("./connector/gitDiff.js");
+  const { getBaseInfo } = await import("../connector/gitDiff.js");
   const base = await getBaseInfo(repo);
   assert(base.sha, "a repo with no remote still resolves a merge-base against local trunk");
 
@@ -444,7 +444,7 @@ def authenticate(credentials):
 //                   uninstalled inside a week.
 async function registryCase() {
   const { createRegistry, upsert, match, briefing, summary, remove } =
-    await import("./server/registry.js");
+    await import("../server/registry.js");
 
   const aliceContracts = [
     {
@@ -561,8 +561,8 @@ async function registryCase() {
 // symbols.txt is the cheap gate; state.json is only read on the rare edit that
 // mentions something.
 async function mirrorCase() {
-  const { write, read, mirrorDir, project } = await import("./connector/mirror.js");
-  const { fromEntries, match } = await import("./server/registry.js");
+  const { write, read, mirrorDir, project } = await import("../connector/mirror.js");
+  const { fromEntries, match } = await import("../server/registry.js");
   const { readFileSync, rmSync, existsSync } = await import("fs");
   const { mkdtempSync } = await import("fs");
   const { tmpdir } = await import("os");
@@ -637,8 +637,8 @@ async function preEditHookCase() {
   const { mkdtempSync, rmSync } = await import("fs");
   const { tmpdir } = await import("os");
   const { join } = await import("path");
-  const { write } = await import("./connector/mirror.js");
-  const { gateTerms, mentions } = await import("./server/registry.js");
+  const { write } = await import("../connector/mirror.js");
+  const { gateTerms, mentions } = await import("../server/registry.js");
 
   const cache = mkdtempSync(join(tmpdir(), "ahead-hook-"));
   const repo = "/tmp/ahead-hook-test-repo";
@@ -749,7 +749,7 @@ async function preEditHookCase() {
 // The model env vars are operator-configurable, so this must hold for whatever
 // somebody points them at.
 async function modelShapeCase() {
-  const { requestShape, supportsAdaptiveThinking } = await import("./server/model.js");
+  const { requestShape, supportsAdaptiveThinking } = await import("../server/model.js");
   const format = { type: "json_schema", schema: { type: "object" } };
 
   const adaptive = requestShape("claude-opus-5", { format, effort: "low" });
@@ -766,6 +766,14 @@ async function modelShapeCase() {
 
   assert(supportsAdaptiveThinking("claude-sonnet-5"), "sonnet 5 supports adaptive thinking");
   assert(!supportsAdaptiveThinking("claude-haiku-4-5"), "haiku 4.5 does not");
+  assert(supportsAdaptiveThinking("claude-haiku-5-5"), "haiku 5.5 supports adaptive thinking");
+  {
+    const m = await import("../server/model.js");
+    assert(
+      supportsAdaptiveThinking(m.classifyModel()) && supportsAdaptiveThinking(m.advisorModel()),
+      "the default models accept the request shape they are sent (no silent 400s)"
+    );
+  }
   assert(
     !supportsAdaptiveThinking("some-unknown-model"),
     "an unknown model gets the conservative shape rather than a 400"
@@ -775,7 +783,7 @@ async function modelShapeCase() {
 // Extraction hygiene — both rules came from backtesting real commit history
 // rather than from reasoning, and both are noise controls (ROADMAP.md R3).
 async function extractionHygieneCase() {
-  const { isExtractable, dedupe } = await import("./server/contracts.js");
+  const { isExtractable, dedupe } = await import("../server/contracts.js");
 
   // A markdown heading was reported as a breaking `behaviour_changed` contract
   // change. Prose has no callers. Filtering also cut the calls on a 10-commit
@@ -817,7 +825,7 @@ async function mergedBranchCase() {
   const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import("fs");
   const { tmpdir } = await import("os");
   const { join } = await import("path");
-  const { getMergedBranches } = await import("./connector/gitDiff.js");
+  const { getMergedBranches } = await import("../connector/gitDiff.js");
 
   const repo = mkdtempSync(join(tmpdir(), "ahead-merged-"));
   const git = (...a) => execFileSync("git", a, { cwd: repo, encoding: "utf8" });
@@ -849,7 +857,7 @@ async function mergedBranchCase() {
   assert(!merged.includes("main"), "the trunk is still excluded when it is the current branch");
 
   // The registry drops it on that signal.
-  const { createRegistry, upsert, remove, entries } = await import("./server/registry.js");
+  const { createRegistry, upsert, remove, entries } = await import("../server/registry.js");
   const reg = createRegistry();
   upsert(reg, {
     devId: "alice", username: "alice", branch: "feature/sso", durability: "pushed",
@@ -879,7 +887,7 @@ async function sessionStartCase() {
   const { mkdtempSync, rmSync } = await import("fs");
   const { tmpdir } = await import("os");
   const { join } = await import("path");
-  const { write } = await import("./connector/mirror.js");
+  const { write } = await import("../connector/mirror.js");
 
   const cache = mkdtempSync(join(tmpdir(), "ahead-ss-"));
   const env = { ...process.env, AHEAD_CACHE_DIR: cache };
@@ -950,8 +958,8 @@ async function eventLogCase() {
   const { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } = await import("fs");
   const { tmpdir } = await import("os");
   const { join } = await import("path");
-  const { write } = await import("./connector/mirror.js");
-  const { read, outcomes, logPath } = await import("./connector/eventlog.js");
+  const { write } = await import("../connector/mirror.js");
+  const { read, outcomes, logPath } = await import("../connector/eventlog.js");
 
   const cache = mkdtempSync(join(tmpdir(), "ahead-log-"));
   const repo = mkdtempSync(join(tmpdir(), "ahead-log-repo-"));
@@ -1062,7 +1070,7 @@ async function restartPreservesClaimsCase() {
   const hunk = [{ start: 10, end: 20 }];
 
   // --- first run: raise a conflict, claim it, say something in chat ---
-  let mod = await import("./server/index.js?restart1");
+  let mod = await import("../server/index.js?restart1");
   await new Promise((r) => setTimeout(r, 300));
   let alice = await join(4105, "alice", true);
   let bob = await join(4105, "bob", true);
@@ -1082,13 +1090,13 @@ async function restartPreservesClaimsCase() {
 
   // --- restart ---
   [alice, bob, viewer].forEach((s) => s.close());
-  const { flush } = await import("./server/store.js");
+  const { flush } = await import("../server/store.js");
   flush();
   mod.io.close();
   mod.httpServer.close();
   await new Promise((r) => setTimeout(r, 400));
 
-  mod = await import("./server/index.js?restart2");
+  mod = await import("../server/index.js?restart2");
   await new Promise((r) => setTimeout(r, 400));
   viewer = await join(4105, "alice", false);
   state = await nextState(viewer, () => true, "restored snapshot");
@@ -1135,7 +1143,7 @@ async function claimedTaskSurvivesOfflineCase() {
   // Reap fast so the timer path is actually exercised rather than assumed.
   process.env.AHEAD_OFFLINE_TTL_MS = "400";
   process.env.AHEAD_REAP_INTERVAL_MS = "150";
-  const mod = await import("./server/index.js?offline");
+  const mod = await import("../server/index.js?offline");
   await new Promise((r) => setTimeout(r, 300));
 
   // Local join helper: connect() targets the module-level URL, and this case
@@ -1209,7 +1217,7 @@ async function claimedTaskSurvivesOfflineCase() {
 async function tokenAuthCase() {
   process.env.PORT = "4102";
   process.env.AHEAD_TOKEN = "s3cret";
-  const mod = await import("./server/index.js?token=1");
+  const mod = await import("../server/index.js?token=1");
   await new Promise((r) => setTimeout(r, 300));
 
   const bad = io("http://localhost:4102", { transports: ["websocket"] });
@@ -1243,7 +1251,7 @@ async function tokenAuthCase() {
 async function mcpCase() {
   const { spawn } = await import("child_process");
   process.env.PORT = "4103";
-  const mod = await import("./server/index.js?mcp=1");
+  const mod = await import("../server/index.js?mcp=1");
   await new Promise((r) => setTimeout(r, 300));
 
   // A teammate with live work for the MCP server to report on.
@@ -1259,7 +1267,7 @@ async function mcpCase() {
 
   const proc = spawn(
     process.execPath,
-    ["connector/mcp.js", "alice", REPO, "http://localhost:4103"],
+    ["connector/mcp.js", "sam", REPO, "http://localhost:4103"],
     { stdio: ["pipe", "pipe", "pipe"] }
   );
 
@@ -1329,6 +1337,19 @@ async function mcpCase() {
     mates.teammates.length === 1 && mates.teammates[0].username === "yara",
     "get_teammate_changes excludes the caller and lists teammates"
   );
+
+  send({
+    jsonrpc: "2.0", id: 5, method: "tools/call",
+    params: { name: "check_files", arguments: { files: ["src/auth.py", "./src/new_module.py"] } },
+  });
+  const checked = JSON.parse((await wait(5)).result.content[0].text);
+  const auth = checked.results.find((r) => r.file === "src/auth.py");
+  const fresh = checked.results.find((r) => r.file === "src/new_module.py");
+  assert(
+    auth?.status === "in use" && auth.others[0].who === "yara" && auth.others[0].lines[0].start === 10,
+    "check_files reports who holds a file and at which lines"
+  );
+  assert(fresh?.status === "clear", "check_files says clear for a file nobody else touches (and normalises ./paths)");
 
   proc.kill();
   yara.close();

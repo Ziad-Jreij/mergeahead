@@ -7,17 +7,22 @@
 //
 // CONTRACT (verified against the Claude Code hooks documentation):
 //   in  — PreToolUse JSON on stdin: { cwd, tool_name, tool_input, ... }
-//   out — exit 0, with JSON on stdout carrying `additionalContext`, which the
-//         developer's agent sees and can act on.
+//   out — exit 0, with JSON on stdout carrying hookSpecificOutput.additionalContext,
+//         which the developer's agent sees and can act on.
 //
-// WE NEVER DENY. No `permissionDecision`, no exit 2, ever. Ahead reports; the
-// developer's own agent decides what to do about it. That is the same read-only
-// boundary the advisor has, and it is what makes this safe to install.
+// WE NEVER DENY. No "deny", no exit 2, ever. Contract warnings are advisory:
+// Ahead reports, the developer's own agent decides. The one escalation is the
+// agent-mode guard (hooks/overlap.js): when this edit overlaps lines another
+// agent has uncommitted, it returns permissionDecision "ask", which hands the
+// decision to the HUMAN. Ahead itself still changes nothing.
 //
 // Any failure exits 0 silently. A coordination tool must never be the reason
 // somebody cannot edit their own file.
 
-import { read } from "../connector/mirror.js";
+import { read, mirrorDir } from "../connector/mirror.js";
+import { findOverlap, renderOverlap } from "./overlap.js";
+import { readFileSync, writeFileSync, renameSync } from "fs";
+import { join } from "path";
 import { fromEntries, match } from "../server/registry.js";
 import { append, excerpt } from "../connector/eventlog.js";
 
@@ -73,6 +78,38 @@ Write against the new shape rather than the one currently in this working tree.
 This is advisory: Ahead has read-only access and has changed nothing.`;
 }
 
+// Soft notes ("another agent is elsewhere in this file") are said once per
+// session per file per agent. Repeating them on every edit is how a hook gets
+// uninstalled. Hard overlaps are never deduplicated: a human who said no once
+// must be asked again if the agent retries.
+function seenBefore(repo, key) {
+  const file = join(mirrorDir(repo), "seen.json");
+  let seen = {};
+  try {
+    seen = JSON.parse(readFileSync(file, "utf8"));
+  } catch {}
+  if (seen[key]) return true;
+  const now = Date.now();
+  seen[key] = now;
+  // Keep it small: a day of history, at most 500 keys.
+  const kept = Object.entries(seen)
+    .filter(([, t]) => now - t < 24 * 3600 * 1000)
+    .slice(-500);
+  try {
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(Object.fromEntries(kept)));
+    renameSync(tmp, file);
+  } catch {}
+  return false;
+}
+
+// AHEAD_GUARD: "ask" (default) asks the human on a hard overlap; "warn" only
+// tells the agent; "off" disables the cross-worktree guard.
+function guardMode(state) {
+  const m = String(process.env.AHEAD_GUARD || state?.guard || "ask").toLowerCase();
+  return ["ask", "warn", "off"].includes(m) ? m : "ask";
+}
+
 async function main() {
   const raw = await readStdin();
   if (!raw) return;
@@ -86,54 +123,73 @@ async function main() {
 
   const repo = process.argv[2] || payload.cwd || process.cwd();
   const state = read(repo);
-  if (!state || !state.contracts || !state.contracts.length) return;
+  if (!state) return;
 
   const toolName = payload.tool_name || "";
   const input = payload.tool_input || {};
+  const sections = [];
+  let ask = null;
+
+  // 1. Contracts in flight on other branches (team mode's catch).
   const text = textOf(toolName, input);
-  if (!text) return;
+  if (text && state.contracts && state.contracts.length) {
+    const registry = fromEntries(state.contracts);
+    const hits = match(registry, text, { excludeDev: state.me || undefined, limit: MAX_SHOWN });
+    if (hits.length) {
+      // Record it — the prevented-break log (ROADMAP.md 1.6). Never throws.
+      append(repo, {
+        type: "warning",
+        me: state.me || null,
+        tool: toolName,
+        file: String(input.file_path || ""),
+        hits: hits.map((h) => ({
+          symbol: h.symbol,
+          kind: h.kind,
+          branch: h.branch,
+          username: h.username,
+          durability: h.durability,
+          replacement: h.replacement || null,
+        })),
+        excerpt: excerpt(text, hits.map((h) => h.symbol)),
+      });
+      sections.push(render(hits));
+    }
+  }
 
-  const registry = fromEntries(state.contracts);
-  const hits = match(registry, text, { excludeDev: state.me || undefined, limit: MAX_SHOWN });
+  // 2. Another agent in this file right now (agent mode's guard).
+  const mode = guardMode(state);
+  const overlap = mode === "off" ? null : findOverlap(state, payload);
+  if (overlap) {
+    const soft = !overlap.hard;
+    const key = `${payload.session_id || ""}|${overlap.file}|${overlap.others.map((o) => o.username).sort().join(",")}`;
+    if (!(soft && seenBefore(repo, key))) {
+      const { context, reason } = renderOverlap(overlap);
+      sections.push(context);
+      if (overlap.hard && mode === "ask") ask = reason;
+      append(repo, {
+        type: "overlap",
+        me: overlap.me,
+        tool: toolName,
+        file: overlap.file,
+        hard: overlap.hard,
+        with: overlap.others.map((o) => o.username),
+      });
+    }
+  }
 
-  // Deliberately NOT reported: "somebody else is editing this file too". That
-  // is file-overlap, the signal the product moved away from - small PRs on
-  // separate branches make it noise, and noise is what gets a pre-edit hook
-  // uninstalled (ROADMAP.md R3). If the edit touches a changing symbol the match
-  // above catches it; if it does not, the developer is working in an unrelated
-  // part of the file and does not need telling.
-  if (!hits.length) return;
+  if (!sections.length) return;
 
-  // Record it — the prevented-break log (ROADMAP.md 1.6). Only reached when
-  // something is actually being said, so the silent path pays nothing. Never
-  // throws: a log that cannot be written must not cost the developer the warning.
-  append(repo, {
-    type: "warning",
-    me: state.me || null,
-    tool: toolName,
-    file: String(input.file_path || ""),
-    hits: hits.map((h) => ({
-      symbol: h.symbol,
-      kind: h.kind,
-      branch: h.branch,
-      username: h.username,
-      durability: h.durability,
-      replacement: h.replacement || null,
-    })),
-    excerpt: excerpt(text, hits.map((h) => h.symbol)),
-  });
-
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        // No permissionDecision: advisory only, by design. The context has to
-        // live INSIDE hookSpecificOutput - at the top level Claude Code ignores
-        // it, which is how every warning used to be silently dropped.
-        additionalContext: render(hits),
-      },
-    })
-  );
+  const out = {
+    hookEventName: "PreToolUse",
+    // The context has to live INSIDE hookSpecificOutput - at the top level
+    // Claude Code ignores it, which is how every warning used to be dropped.
+    additionalContext: sections.join("\n\n"),
+  };
+  if (ask) {
+    out.permissionDecision = "ask";
+    out.permissionDecisionReason = ask;
+  }
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
 }
 
 main().catch(() => {

@@ -129,7 +129,9 @@ export function fallbackTask(pipelineState, conflict) {
 
   const when = {
     now: "You are both on the same branch, so whoever pushes second has to reconcile this.",
-    later: "You are on different branches, so this surfaces when they merge — not on your next push.",
+    later: pipelineState.mode === "agents"
+      ? "Each agent works in its own worktree, so this becomes a merge conflict when you merge them."
+      : "You are on different branches, so this surfaces when they merge — not on your next push.",
     unsure: "Your working trees are built on different commits, so treat this overlap as approximate.",
   }[conflict.horizon] || "";
 
@@ -178,13 +180,15 @@ export function proposeAdvisories(pipelineState) {
   const out = [];
 
   // 1. Someone is on a different branch from everyone else, with work pending.
+  //    Not in agent mode: parallel agents each get their own worktree and
+  //    branch on purpose, so this would fire constantly and mean nothing.
   const byBranch = {};
   for (const d of devs) {
     const b = d.branch || "(detached)";
     (byBranch[b] = byBranch[b] || []).push(d);
   }
   const branches = Object.entries(byBranch).sort((a, b) => b[1].length - a[1].length);
-  if (branches.length > 1) {
+  if (branches.length > 1 && pipelineState.mode !== "agents") {
     const [mainBranch, mainDevs] = branches[0];
     // One advisory per off-branch GROUP, not per person. At 15 developers the
     // per-person version produced a wall of near-identical cards.

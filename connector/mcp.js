@@ -5,9 +5,15 @@
 // the same repo room as their connector daemon under the same username — so
 // "my tasks" means theirs.
 //
-// Register it with Claude Code from the repo you're working in:
+// Register it with Claude Code. In agent mode (`ahead up`) no arguments are
+// needed - the server works out which worktree it was started in, and uses the
+// same name `ahead up` gave that worktree:
 //
-//   claude mcp add ahead -- node /path/to/ahead/connector/mcp.js <username> <repoId>
+//   claude mcp add --scope user ahead -- node /path/to/ahead/bin/ahead.js mcp
+//
+// In team mode, name yourself and the room explicitly:
+//
+//   claude mcp add ahead -- node /path/to/ahead/connector/mcp.js <username> <repoId> [serverUrl]
 //
 // Then ask your agent things like "who else is editing auth.py?" before it
 // writes code, or "pull my open Ahead task" to get the paste-ready prompt
@@ -26,12 +32,21 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { io } from "socket.io-client";
 import { z } from "zod";
 
+import { detectIdentity } from "./worktrees.js";
+import { relative, isAbsolute, sep } from "path";
+
 const [, , usernameArg, repoIdArg, serverArg] = process.argv;
 
-const username = usernameArg || process.env.AHEAD_USER || "anon";
-const repoId = repoIdArg || process.env.AHEAD_REPO || "default-repo";
+// No arguments: agent mode. Derive "me" and the room from the worktree this
+// process was started in (Claude Code starts MCP servers in the project dir).
+const detected =
+  usernameArg || process.env.AHEAD_USER ? null : await detectIdentity(process.cwd());
+
+const username = usernameArg || process.env.AHEAD_USER || detected?.name || "anon";
+const repoId = repoIdArg || process.env.AHEAD_REPO || detected?.repoId || "default-repo";
+const myRoot = detected?.path || process.cwd();
 const serverUrl =
-  serverArg || process.env.AHEAD_SERVER || "http://localhost:4000";
+  serverArg || process.env.AHEAD_SERVER || `http://127.0.0.1:${process.env.PORT || 4000}`;
 const token = process.env.AHEAD_TOKEN || null;
 
 // --- live mirror of the server's snapshot -----------------------------------
@@ -126,6 +141,54 @@ server.registerTool(
         hunks: d.changes.find((c) => c.file === file)?.hunks || [],
       }));
     return text({ file, editors, nobodyElse: editors.every((e) => e.isYou) });
+  }
+);
+
+// Accept "src/a.py", "./src/a.py" or an absolute path inside this worktree.
+function toRepoPath(file) {
+  let f = String(file).trim();
+  if (isAbsolute(f)) {
+    const rel = relative(myRoot, f);
+    if (!rel.startsWith("..")) f = rel;
+  }
+  return f.split(sep).join("/").replace(/^\.\//, "");
+}
+
+server.registerTool(
+  "check_files",
+  {
+    title: "Check files before editing",
+    description:
+      "Before you start a change, pass every file you plan to edit or create. For each one, returns which other agents or teammates have uncommitted changes in it right now, at which lines, and a short excerpt of their diff. 'clear' means nobody else is in that file. Use this when planning a multi-file change so you can avoid, or deliberately coordinate with, work already in progress.",
+    inputSchema: {
+      files: z
+        .array(z.string())
+        .min(1)
+        .describe("Repo-relative or absolute paths, e.g. ['src/auth.py', 'src/api/users.py']"),
+    },
+  },
+  async ({ files }) => {
+    if (!(await ready())) return offline();
+    const results = files.map((raw) => {
+      const file = toRepoPath(raw);
+      const others = snapshot.devs
+        .filter((d) => d.username !== username && d.online !== false)
+        .map((d) => ({ d, c: (d.changes || []).find((c) => c.file === file) }))
+        .filter((x) => x.c)
+        .map(({ d, c }) => ({
+          who: d.username,
+          branch: d.branch,
+          lines: c.hunks,
+          newFile: Boolean(c.untracked),
+          diffExcerpt: c.patch ? c.patch.split("\n").slice(0, 20).join("\n") : null,
+        }));
+      return { file, status: others.length ? "in use" : "clear", others };
+    });
+    return text({
+      me: username,
+      results,
+      note: "Ahead is read-only. 'in use' means another agent's uncommitted work - avoid their lines, or tell the user before changing them.",
+    });
   }
 );
 

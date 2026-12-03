@@ -21,38 +21,55 @@
 # properly by the slow path) but never a false negative. That avoids a jq
 # dependency and an entire class of quoting bug.
 #
-# NEVER BLOCKS. Exit 0 on every path, including every error path. Ahead is
-# advisory: it reports, the developer's own agent decides. A coordination tool
+# NEVER BLOCKS. Exit 0 on every path, including every error path. The most it
+# does is ask: when another agent's uncommitted lines overlap this edit, the
+# slow path returns permissionDecision "ask" and the HUMAN decides. A coordination tool
 # that can stop you editing your own file gets uninstalled the first time it is
 # wrong, and would break the read-only boundary that makes it safe to install.
 
 set -u
 
-# $1 is ${CLAUDE_PROJECT_DIR}, passed from settings.json. Fall back to cwd.
-REPO="${1:-$PWD}"
-
-# Must match mirrorDir() in connector/mirror.js exactly.
+# Which mirror? The session's own directory first ($PWD - for `claude -w name`
+# that is the worktree), then ${CLAUDE_PROJECT_DIR} passed as $1. Each running
+# connector writes a mirror keyed by its worktree path; mirrorDir() in
+# connector/mirror.js must produce the same key.
 if command -v sha256sum > /dev/null 2>&1; then
-  KEY=$(printf '%s' "$REPO" | sha256sum | cut -c1-16)
+  hash() { printf '%s' "$1" | sha256sum | cut -c1-16; }
 elif command -v shasum > /dev/null 2>&1; then
-  KEY=$(printf '%s' "$REPO" | shasum -a 256 | cut -c1-16)
+  hash() { printf '%s' "$1" | shasum -a 256 | cut -c1-16; }
 else
   exit 0
 fi
 
 CACHE="${AHEAD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}"
-DIR="$CACHE/ahead/$KEY"
-SYMBOLS="$DIR/symbols.txt"
+REPO=""
+DIR=""
+for CAND in "$PWD" "${1:-}"; do
+  [ -n "$CAND" ] || continue
+  D="$CACHE/ahead/$(hash "$CAND")"
+  if [ -f "$D/state.json" ]; then REPO="$CAND"; DIR="$D"; break; fi
+done
 
-# No connector running, or nothing in flight anywhere. Silence is correct.
-[ -s "$SYMBOLS" ] || exit 0
+# No connector for this tree. Silence is correct.
+[ -n "$DIR" ] || exit 0
+
+SYMBOLS="$DIR/symbols.txt"
+FILES="$DIR/files.txt"
+
+# Nothing in flight anywhere: no contracts, no other agent's files.
+[ -s "$SYMBOLS" ] || [ -s "$FILES" ] || exit 0
 
 INPUT=$(cat)
 
-# The gate. Fixed-string so nothing in the file is treated as a pattern, and
-# CASE-INSENSITIVE because code refers to `Session.user` as `session.user`.
-# registry.gateTerms() generates the terms on that assumption.
-printf '%s' "$INPUT" | grep -q -i -F -f "$SYMBOLS" 2>/dev/null || exit 0
+# The gates. Fixed-string so nothing is treated as a pattern.
+#   symbols - CASE-INSENSITIVE, because code refers to `Session.user` as
+#             `session.user` (registry.gateTerms() assumes this).
+#   files   - repo-relative paths other agents are changing; tool_input.file_path
+#             is absolute, so a relative path appears inside it as a substring.
+HIT=""
+if [ -s "$SYMBOLS" ] && printf '%s' "$INPUT" | grep -q -i -F -f "$SYMBOLS" 2>/dev/null; then HIT=1; fi
+if [ -z "$HIT" ] && [ -s "$FILES" ] && printf '%s' "$INPUT" | grep -q -F -f "$FILES" 2>/dev/null; then HIT=1; fi
+[ -n "$HIT" ] || exit 0
 
 # Something is mentioned. Now it is worth starting Node to rank it, apply the
 # qualified-name rules, and write the message.

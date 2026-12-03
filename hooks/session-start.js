@@ -20,6 +20,8 @@
 import { read } from "../connector/mirror.js";
 import { fromEntries, briefing } from "../server/registry.js";
 import { append } from "../connector/eventlog.js";
+import { ownerOf } from "./overlap.js";
+import { pathToFileURL } from "url";
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -31,6 +33,35 @@ function readStdin() {
   });
 }
 
+// Agent mode: who else is working in this repository, and on what. An agent
+// that starts knowing "billing is rewriting src/auth.py" plans around it
+// instead of discovering it one edit at a time.
+export function agentsBriefing(state, cwd) {
+  if (!state || state.mode !== "agents") return null;
+  const me = (cwd && ownerOf(cwd, state.worktrees || {})?.name) || state.me;
+  const byAgent = new Map();
+  for (const f of state.files || []) {
+    if (f.username === me) continue;
+    if (!byAgent.has(f.username)) byAgent.set(f.username, { branch: f.branch, files: [] });
+    byAgent.get(f.username).files.push(f.file);
+  }
+  if (!byAgent.size) return null;
+
+  const lines = [...byAgent.entries()].map(([name, a]) => {
+    const shown = a.files.slice(0, 6).map((f) => `\`${f}\``).join(", ");
+    const more = a.files.length > 6 ? ` (+${a.files.length - 6} more)` : "";
+    const branch = a.branch ? ` (branch \`${a.branch}\`)` : "";
+    return `- \`${name}\`${branch}: ${shown}${more}`;
+  });
+  return (
+    `Ahead — other coding agents are working in this repository right now, each in its own git worktree. ` +
+    `Their uncommitted changes:\n\n${lines.join("\n")}\n\n` +
+    `Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, ` +
+    `because both changes will have to be merged. Ahead will flag any edit that overlaps their lines. ` +
+    `Ahead is read-only and has changed nothing.`
+  );
+}
+
 async function main() {
   const raw = await readStdin();
   let payload = {};
@@ -40,37 +71,53 @@ async function main() {
     payload = {};
   }
 
-  const repo = process.argv[2] || payload.cwd || process.cwd();
+  // The session's own worktree first (for `claude -w name` that is where it
+  // runs), then ${CLAUDE_PROJECT_DIR} as passed by the wrapper.
+  const candidates = [payload.cwd, process.cwd(), process.argv[2]].filter(Boolean);
+  const repo = candidates.find((c) => read(c)) || candidates[0];
   const state = read(repo);
-  if (!state || !state.contracts || !state.contracts.length) return;
+  if (!state) return;
 
-  const text = briefing(fromEntries(state.contracts), { excludeDev: state.me || undefined });
-  if (!text) return;
+  const sections = [];
 
-  // Logged as exposure, not as a catch: a briefing tells the agent something,
-  // but only a warning on a specific edit can be checked against what was written.
-  append(repo, {
-    type: "briefing",
-    me: state.me || null,
-    symbols: state.contracts
-      .filter((c) => c.breaking && c.username !== state.me && c.durability !== "uncommitted")
-      .map((c) => c.symbol),
-  });
+  if (state.contracts && state.contracts.length) {
+    const text = briefing(fromEntries(state.contracts), { excludeDev: state.me || undefined });
+    if (text) {
+      // Logged as exposure, not as a catch: a briefing tells the agent something,
+      // but only a warning on a specific edit can be checked against what was written.
+      append(repo, {
+        type: "briefing",
+        me: state.me || null,
+        symbols: state.contracts
+          .filter((c) => c.breaking && c.username !== state.me && c.durability !== "uncommitted")
+          .map((c) => c.symbol),
+      });
+      sections.push(
+        `${text}\n\n` +
+          `These are on OTHER developers' branches and are not in this working tree yet. ` +
+          `When writing code that touches any of them, write against the new shape. ` +
+          `Ahead is read-only and has changed nothing.`
+      );
+    }
+  }
 
+  const agents = agentsBriefing(state, payload.cwd || process.cwd());
+  if (agents) sections.push(agents);
+
+  if (!sections.length) return;
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "SessionStart",
-        additionalContext:
-        `${text}\n\n` +
-        `These are on OTHER developers' branches and are not in this working tree yet. ` +
-        `When writing code that touches any of them, write against the new shape. ` +
-        `Ahead is read-only and has changed nothing.`,
+        additionalContext: sections.join("\n\n"),
       },
     })
   );
 }
 
-main().catch(() => {
-  // A briefing that fails is a session that starts without one. Never more.
-});
+// Only run when executed as the hook, so tests can import agentsBriefing().
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(() => {
+    // A briefing that fails is a session that starts without one. Never more.
+  });
+}

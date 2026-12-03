@@ -1,0 +1,335 @@
+// Agent mode: several coding agents in parallel git worktrees on one machine.
+//
+// Runs offline against real git repositories and a real `ahead up` process. Covers:
+// what may leave the machine (privacy), untracked files, who may connect
+// (access), worktree discovery and naming, the pre-edit guard, the session
+// briefing, `ahead init`, and the whole loop end to end.
+
+import { execFileSync, spawn } from "child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join, sep } from "path";
+import { io } from "socket.io-client";
+
+process.env.ANTHROPIC_API_KEY = "";
+process.env.AHEAD_TOKEN = "";
+// Never read or write a real state file from a test run.
+process.env.AHEAD_STATE_FILE = join(tmpdir(), `ahead-agent-mode-state.${process.pid}.json`);
+
+const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+let passed = 0;
+
+function assert(cond, label) {
+  if (!cond) {
+    console.error(`✗ ${label}`);
+    process.exit(1);
+  }
+  passed++;
+  console.log(`✓ ${label}`);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function until(fn, label, ms = 15000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    const v = await fn();
+    if (v) return v;
+    await sleep(150);
+  }
+  throw new Error(`timed out waiting for: ${label}`);
+}
+
+function gitRepo(dir) {
+  const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "Test");
+  return git;
+}
+
+// ---------------------------------------------------------------------------
+
+async function privacyCase() {
+  const { compilePrivate, maskSecrets, redact } = await import("../connector/privacy.js");
+
+  const isPrivate = compilePrivate(["internal/**", "!internal/README.md", "# comment"]);
+  assert(isPrivate(".env") && isPrivate("config/.env.local"), "default patterns cover .env files at any depth");
+  assert(isPrivate("deploy/id_rsa") && isPrivate("certs/server.pem"), "default patterns cover keys");
+  assert(isPrivate("secrets/db.txt") && isPrivate("app/secrets/x.yml"), "a secrets/ directory is private wherever it is");
+  assert(!isPrivate("src/app.py") && !isPrivate("src/environment.py"), "ordinary source files are not private");
+  assert(isPrivate("internal/plan.md") && !isPrivate("internal/README.md"), ".aheadignore patterns and negation apply");
+
+  const fakeKey = "sk-ant-" + "api03-" + "a".repeat(40);
+  const masked = maskSecrets(`+API_KEY = "${fakeKey}"\n+aws = "AKIA${"B".repeat(16)}"\n+password = "hunter2hunter2"`);
+  assert(!masked.includes(fakeKey) && !masked.includes("AKIA"), "known token formats are masked in patches");
+  assert(masked.includes('password = "[redacted by ahead]"'), "secret-looking assignments keep the name, lose the value");
+  const code = "+def total(cart):\n+    return sum(i.price for i in cart.items)";
+  assert(maskSecrets(code) === code, "ordinary code is left untouched");
+
+  const out = redact(
+    [
+      { file: ".env", hunks: [{ start: 1, end: 1 }], patch: "+SECRET=1" },
+      { file: "src/a.py", hunks: [{ start: 2, end: 3 }], patch: "+x = 1" },
+    ],
+    isPrivate
+  );
+  assert(!("patch" in out[0]) && out[0].private && out[0].hunks.length === 1, "private files share line ranges only");
+  assert(out[1].patch === "+x = 1", "other files keep their (masked) patch");
+  const none = redact([{ file: "src/a.py", hunks: [], patch: "+x" }], isPrivate, { sharePatch: false });
+  assert(!("patch" in none[0]), "AHEAD_SHARE_PATCH=0 shares no content at all");
+}
+
+async function untrackedCase() {
+  const { getPendingChanges, synthesizeNewFile } = await import("../connector/gitDiff.js");
+  const dir = mkdtempSync(join(tmpdir(), "ahead-untracked-"));
+  const git = gitRepo(dir);
+  writeFileSync(join(dir, "a.py"), "x = 1\n");
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  git("worktree", "add", "-q", ".claude/worktrees/billing", "-b", "worktree-billing");
+
+  writeFileSync(join(dir, "a.py"), "x = 2\n");
+  writeFileSync(join(dir, "new.py"), "def f():\n    return 1\n");
+  writeFileSync(join(dir, "logo.bin"), Buffer.from([1, 0, 2, 3]));
+  writeFileSync(join(dir, ".claude/worktrees/billing/inside.py"), "y = 1\n");
+
+  const changes = await getPendingChanges(dir, { exclude: [".claude/worktrees/billing"] });
+  const files = changes.map((c) => c.file).sort();
+  assert(files.includes("a.py") && files.includes("new.py"), "tracked edits and brand-new files are both reported");
+  const fresh = changes.find((c) => c.file === "new.py");
+  assert(fresh.untracked && fresh.hunks[0].start === 1 && fresh.hunks[0].end === 2, "a new file is one whole-file hunk");
+  assert(changes.find((c) => c.file === "logo.bin")?.patch === undefined, "binary files never ship content");
+  assert(!files.some((f) => f.includes("worktrees")), "a nested worktree's files are not this tree's work");
+
+  const empty = synthesizeNewFile("e.py", Buffer.from(""));
+  assert(empty.hunks[0].start === 1, "an empty new file still produces a valid hunk");
+  rmSync(dir, { recursive: true, force: true });
+}
+
+async function accessCase() {
+  const { checkRequest } = await import("../server/access.js");
+  const local = { bindHost: "127.0.0.1", allowedOrigins: [] };
+  assert(checkRequest({ host: "localhost:4000" }, local).ok, "a non-browser client on localhost is allowed");
+  assert(checkRequest({ host: "localhost:4000", origin: "http://localhost:4000" }, local).ok, "the dashboard itself (same origin) is allowed");
+  assert(!checkRequest({ host: "localhost:4000", origin: "https://evil.example" }, local).ok, "a cross-origin web page is refused");
+  assert(!checkRequest({ host: "evil.example:4000", origin: "http://evil.example:4000" }, local).ok, "DNS rebinding (foreign Host on loopback) is refused");
+  assert(
+    checkRequest({ host: "localhost:4000", origin: "https://dash.example" }, { ...local, allowedOrigins: ["https://dash.example"] }).ok,
+    "AHEAD_ALLOWED_ORIGINS lets a named origin in"
+  );
+  assert(checkRequest({ host: "ahead.internal:4000" }, { bindHost: "0.0.0.0" }).ok, "team mode on a real interface accepts its own host name");
+
+  // Live: the real server refuses a browser on another origin, over HTTP and WebSocket.
+  process.env.PORT = "4108";
+  const { httpServer } = await import("../server/index.js?access");
+  await sleep(300);
+  const status = (headers) =>
+    new Promise((resolve) => {
+      import("http").then(({ get }) =>
+        get({ host: "127.0.0.1", port: 4108, path: "/healthz", headers }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        }).on("error", () => resolve(0))
+      );
+    });
+  assert((await status({})) === 200, "healthz answers a local client");
+  assert((await status({ Origin: "https://evil.example" })) === 403, "healthz refuses a foreign origin");
+  const refused = await new Promise((resolve) => {
+    const s = io("http://127.0.0.1:4108", { transports: ["websocket"], extraHeaders: { Origin: "https://evil.example" }, reconnection: false });
+    s.on("connect", () => { s.close(); resolve(false); });
+    s.on("connect_error", () => { s.close(); resolve(true); });
+  });
+  assert(refused, "a WebSocket from a foreign origin is refused (CORS would not have stopped it)");
+  httpServer.close();
+}
+
+async function worktreeNamingCase() {
+  const { parseWorktreeList, assignNames, nestedIn, repoIdFor } = await import("../connector/worktrees.js");
+  const text = [
+    "worktree /w/shop", "HEAD aaa", "branch refs/heads/main", "",
+    `worktree /w/shop${sep}.claude${sep}worktrees${sep}billing`, "HEAD bbb", "branch refs/heads/worktree-billing", "",
+    "worktree /w/shop-search", "HEAD ccc", "branch refs/heads/feature/search", "",
+    "worktree /x/tmp", "HEAD ddd", "detached", "",
+    "worktree /y/tmp", "HEAD eee", "detached", "",
+  ].join("\n");
+  const wts = assignNames(parseWorktreeList(text));
+  const names = wts.map((w) => w.name);
+  assert(names[0] === "main" && names[1] === "billing", "Claude Code worktrees are named after their folder, others after their branch");
+  assert(names[2] === "feature/search", "a sibling worktree is named after its branch");
+  assert(names[3] === "tmp" && names[4] === "tmp-2", "clashing names are made unique");
+  assert(nestedIn(wts[0], wts).length === 1 && nestedIn(wts[1], wts).length === 0, "nested worktrees are found inside the main checkout");
+  assert(repoIdFor("/w/shop") === "shop", "the room is named after the main checkout");
+}
+
+async function guardLogicCase() {
+  const { findOverlap, renderOverlap, editRange, ownerOf } = await import("../hooks/overlap.js");
+  const root = "/w/shop";
+  const billing = `${root}/.claude/worktrees/billing`;
+  const state = {
+    mode: "agents",
+    me: "main",
+    worktrees: { main: root, billing, search: "/w/shop-search" },
+    files: [
+      { username: "billing", branch: "worktree-billing", file: "src/auth.py", hunks: [{ start: 5, end: 8 }], excerpt: "@@ -5 +5 @@\n-def login(u):\n+def login(u, *, strict=False):" },
+      { username: "search", branch: "feature/search", file: "src/new.py", hunks: [{ start: 1, end: 3 }], untracked: true, excerpt: null },
+    ],
+  };
+  const file = ["l1", "l2", "l3", "l4", "def login(u):", "  a", "  b", "  c", "l9", "l10", "l11", "def logout(u):", "  x"].join("\n");
+  const read = () => file;
+  const edit = (path, old) => ({ session_id: "s", tool_name: "Edit", tool_input: { file_path: path, old_string: old, new_string: "z" } });
+
+  assert(ownerOf(`${billing}/src/auth.py`, state.worktrees).name === "billing", "an edit belongs to the deepest worktree containing it");
+  assert(editRange("Edit", { old_string: "def logout(u):" }, file).start === 12, "an Edit's old_string becomes line numbers");
+
+  const hard = findOverlap(state, edit("/w/shop-search/src/auth.py", "def login(u):"), { read });
+  assert(hard && hard.hard && hard.me === "search", "an edit on another agent's lines is a hard overlap");
+  const r = renderOverlap(hard);
+  assert(r.reason.includes('"billing"') && r.reason.includes("lines 5–8"), "the human is told who and where");
+  assert(r.context.includes("strict=False") && r.context.includes("```diff"), "the agent sees what the other agent changed");
+
+  const soft = findOverlap(state, edit("/w/shop-search/src/auth.py", "def logout(u):"), { read });
+  assert(soft && !soft.hard && renderOverlap(soft).reason === null, "the same file elsewhere is soft: a note, no question");
+
+  assert(findOverlap(state, edit(`${billing}/src/auth.py`, "def login(u):"), { read }) === null, "an agent is never warned about its own work");
+  const write = findOverlap(state, { tool_name: "Write", tool_input: { file_path: `${root}/src/new.py`, content: "x" } }, { read: () => { throw new Error("nope"); } });
+  assert(write?.hard && renderOverlap(write).context.includes("is creating this file too"), "two agents creating the same new file is hard");
+  assert(findOverlap({ ...state, mode: "team" }, edit("/w/shop-search/src/auth.py", "def login(u):"), { read }) === null, "team mode never reports file overlap (ROADMAP: noise between people)");
+  assert(findOverlap(state, edit("/elsewhere/x.py", "a"), { read }) === null, "files outside every watched worktree are ignored");
+}
+
+async function initCase() {
+  const cfg = mkdtempSync(join(tmpdir(), "ahead-cfg-"));
+  const file = join(cfg, "settings.json");
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg };
+  const ahead = (...a) => execFileSync(process.execPath, [join(ROOT, "bin/ahead.js"), ...a], { env, encoding: "utf8" });
+
+  const mine = { permissions: { allow: ["Bash(ls)"] }, hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "/usr/local/bin/my-hook" }] }] } };
+  writeFileSync(file, JSON.stringify(mine));
+
+  ahead("init");
+  ahead("init"); // twice: must not duplicate
+  let s = JSON.parse(readFileSync(file, "utf8"));
+  const cmds = JSON.stringify(s.hooks);
+  assert((cmds.match(/pre-edit\.sh/g) || []).length === 1 && (cmds.match(/session-start\.sh/g) || []).length === 1, "init installs both hooks exactly once, however often it runs");
+  assert(cmds.includes("/usr/local/bin/my-hook") && s.permissions.allow[0] === "Bash(ls)", "init keeps everything else in the settings file");
+  assert(existsSync(`${file}.ahead-backup`), "init leaves a backup of the previous settings");
+
+  ahead("init", "--remove");
+  s = JSON.parse(readFileSync(file, "utf8"));
+  assert(!JSON.stringify(s).includes("pre-edit.sh") && JSON.stringify(s).includes("my-hook"), "init --remove takes out only Ahead's hooks");
+
+  writeFileSync(file, "{ not json");
+  let refused = false;
+  try {
+    execFileSync(process.execPath, [join(ROOT, "bin/ahead.js"), "init"], { env, stdio: "ignore" });
+  } catch {
+    refused = true;
+  }
+  assert(refused && readFileSync(file, "utf8") === "{ not json", "init refuses to overwrite a settings file it cannot parse");
+  rmSync(cfg, { recursive: true, force: true });
+}
+
+// The whole loop: real worktrees, a real `ahead up`, real edits, the real hooks.
+async function aheadUpCase() {
+  const base = mkdtempSync(join(tmpdir(), "ahead-up-"));
+  const repo = join(base, "shop");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  const git = gitRepo(repo);
+  const auth = ["def login(user, password):", "    if not user:", "        return None", "    return check(user, password)", "", "", "def logout(user):", "    user.session = None", ""].join("\n");
+  writeFileSync(join(repo, "src/auth.py"), auth);
+  writeFileSync(join(repo, ".gitignore"), ".claude/worktrees/\n");
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  git("worktree", "add", "-q", ".claude/worktrees/billing", "-b", "worktree-billing");
+  git("worktree", "add", "-q", join(base, "shop-search"), "-b", "feature/search");
+  const billing = join(repo, ".claude/worktrees/billing");
+  const search = join(base, "shop-search");
+
+  const cache = join(base, "cache");
+  const env = { ...process.env, AHEAD_CACHE_DIR: cache, AHEAD_WORKTREE_POLL_MS: "500", AHEAD_REFINE_DEBOUNCE_MS: "100", AHEAD_REFINE_MAX_WAIT_MS: "300" };
+  delete env.PORT;
+  const up = spawn(process.execPath, [join(ROOT, "bin/ahead.js"), "up", "--port", "4107"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  up.stdout.on("data", (d) => (out += d));
+  up.stderr.on("data", (d) => (out += d));
+
+  try {
+    await until(() => out.includes("watching 3 worktrees"), "ahead up to find three worktrees");
+    assert(/\+ billing/.test(out) && /\+ feature\/search/.test(out) && /\+ main/.test(out), "ahead up names every worktree");
+
+    // Agent "billing" changes login(); agent "search" is about to.
+    writeFileSync(join(billing, "src/auth.py"), auth.replace("def login(user, password):\n    if not user:", "def login(user, password, *, strict=False):\n    if not user or (strict and not user.active):"));
+    writeFileSync(join(billing, "src/billing.py"), "def charge(user, amount):\n    return amount\n");
+
+    const viewer = io("http://127.0.0.1:4107", { transports: ["websocket"] });
+    let snap = null;
+    viewer.on("connect", () => viewer.emit("join", { repoId: "shop", username: "test", asConnector: false }));
+    viewer.on("state", (s) => (snap = s));
+    await until(() => snap?.devs.find((d) => d.username === "billing")?.changes.length === 2, "billing's changes to reach the server");
+    const main = snap.devs.find((d) => d.username === "main");
+    assert(snap.mode === "agents" && main && main.changes.length === 0, "the main checkout does not report the nested worktree's files as its own");
+    assert(snap.devs.find((d) => d.username === "billing").changes.some((c) => c.file === "src/billing.py" && c.untracked), "an agent's brand-new file is seen");
+
+    // The mirror the hooks read, from the search worktree's point of view.
+    const { mirrorDir, read } = await import("../connector/mirror.js");
+    process.env.AHEAD_CACHE_DIR = cache;
+    await until(() => read(search)?.files?.some((f) => f.username === "billing"), "the search worktree's mirror to learn about billing");
+    assert(readFileSync(join(mirrorDir(search), "files.txt"), "utf8").includes("src/auth.py"), "the hook gate lists files other agents are changing");
+
+    const hook = (script, payload) => {
+      const res = execFileSync("bash", [join(ROOT, "hooks", script), search], { cwd: search, input: JSON.stringify(payload), env: { ...env, AHEAD_GUARD: "" }, encoding: "utf8" });
+      return res.trim() ? JSON.parse(res).hookSpecificOutput : null;
+    };
+    const editAuth = (old, sid = "s1") => ({ session_id: sid, cwd: search, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(search, "src/auth.py"), old_string: old, new_string: "x" } });
+
+    const hard = hook("pre-edit.sh", editAuth("def login(user, password):"));
+    assert(hard?.permissionDecision === "ask" && hard.permissionDecisionReason.includes("billing"), "an edit on billing's lines asks the human");
+    assert(hard.additionalContext.includes("strict=False"), "the agent is shown billing's actual change");
+    const hardAgain = hook("pre-edit.sh", editAuth("def login(user, password):"));
+    assert(hardAgain?.permissionDecision === "ask", "a retried overlapping edit asks again (a 'no' is never bypassed)");
+
+    const soft = hook("pre-edit.sh", editAuth("    user.session = None"));
+    assert(soft && !soft.permissionDecision && soft.additionalContext.includes("different part of the file"), "an edit elsewhere in the file is a note, not a question");
+    assert(hook("pre-edit.sh", editAuth("    user.session = None")) === null, "the same note is not repeated in one session");
+    assert(hook("pre-edit.sh", editAuth("    user.session = None", "s2")) !== null, "a new session hears it once");
+    assert(hook("pre-edit.sh", { session_id: "s1", cwd: search, tool_name: "Write", tool_input: { file_path: join(search, "src/search.py"), content: "x" } }) === null, "a file no other agent touches is silent");
+
+    const brief = hook("session-start.sh", { hook_event_name: "SessionStart", cwd: search });
+    assert(brief?.additionalContext.includes("`billing`") && brief.additionalContext.includes("src/billing.py"), "a new session starts knowing what billing is changing");
+
+    writeFileSync(join(search, "src/auth.py"), auth.replace("def login(user, password):", "def login(user, password, remember=False):"));
+    await until(() => snap?.conflicts?.some((c) => c.file === "src/auth.py" && c.level === "hard"), "the hard conflict to appear");
+    assert(!snap.tasks.some((t) => (t.key || "").startsWith("advice:branch:")), "agent mode gives no 'different branch' advice");
+    await until(() => out.includes("src/auth.py") && out.includes("overlapping lines"), "the terminal to report the collision");
+    assert(true, "ahead up prints the collision in the terminal");
+
+    // A new worktree appears while running, and is picked up.
+    git("worktree", "add", "-q", ".claude/worktrees/docs", "-b", "worktree-docs");
+    await until(() => /\+ docs/.test(out), "the new worktree to be picked up");
+    assert(true, "a worktree created while ahead up runs is picked up automatically");
+
+    viewer.close();
+  } finally {
+    up.kill("SIGINT");
+    await sleep(800);
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  await privacyCase();
+  await untrackedCase();
+  await accessCase();
+  await worktreeNamingCase();
+  await guardLogicCase();
+  await initCase();
+  await aheadUpCase();
+  console.log(`\n✓ agent mode: ${passed} checks passed`);
+  process.exit(0);
+}
+
+main().catch((e) => {
+  console.error(e.stack || e.message);
+  process.exit(1);
+});

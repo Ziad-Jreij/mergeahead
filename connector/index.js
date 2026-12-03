@@ -23,16 +23,45 @@ import {
   isPushed,
 } from "./gitDiff.js";
 import { write as writeMirror } from "./mirror.js";
+import { compilePrivate, redact } from "./privacy.js";
+import { readFileSync, existsSync } from "fs";
+import { relative, isAbsolute, join } from "path";
 
 const [, , repoArg, usernameArg, repoIdArg, serverArg] = process.argv;
 
 const repoPath = resolve(repoArg || process.cwd());
 const username = usernameArg || "anon";
 const repoId = repoIdArg || "default-repo";
-const serverUrl = serverArg || process.env.AHEAD_SERVER || "http://localhost:4000";
+const serverUrl = serverArg || process.env.AHEAD_SERVER || `http://127.0.0.1:${process.env.PORT || 4000}`;
 const token = process.env.AHEAD_TOKEN || null;
 
 const DEBOUNCE_MS = 400;
+
+// Directories inside this working tree that belong to someone else - in
+// practice the other worktrees `ahead up` found nested under this one
+// (.claude/worktrees/<name>). Absolute paths, JSON-encoded.
+const excludeAbs = (() => {
+  try {
+    return JSON.parse(process.env.AHEAD_EXCLUDE || "[]").map((p) => resolve(p));
+  } catch {
+    return [];
+  }
+})();
+const excludeRel = excludeAbs
+  .map((p) => relative(repoPath, p))
+  .filter((r) => r && !r.startsWith("..") && !isAbsolute(r));
+
+// What may leave this machine. See connector/privacy.js. Re-read on every
+// report so editing .aheadignore takes effect without a restart.
+const sharePatch = process.env.AHEAD_SHARE_PATCH !== "0";
+function privacyFilter() {
+  const file = join(repoPath, ".aheadignore");
+  let lines = [];
+  if (existsSync(file)) {
+    try { lines = readFileSync(file, "utf8").split("\n"); } catch {}
+  }
+  return compilePrivate(lines);
+}
 
 // How often to re-check git's own state. See pollGitIdentity() below.
 const GIT_POLL_MS = Number(process.env.AHEAD_GIT_POLL_MS || 5000);
@@ -51,7 +80,10 @@ async function identity() {
     getHead(repoPath),
     getBaseInfo(repoPath),
   ]);
-  return { repoId, username, asConnector: true, token, branch, remote, head, base };
+  // The worktree's absolute path only in agent mode (everything on one
+  // machine), where the pre-edit hook needs it. Never sent to a team server.
+  const worktree = process.env.AHEAD_LOCAL === "1" ? repoPath : undefined;
+  return { repoId, username, asConnector: true, token, branch, remote, head, base, worktree };
 }
 
 // Report what this BRANCH changes about the public contract, for the registry.
@@ -96,7 +128,11 @@ async function reportContracts(force = false) {
     base,
     durability,
     merged,
-    changes: changes.map((c) => ({ file: c.file, patch: c.patch })),
+    // Same privacy rules as the live diff: private paths and AHEAD_SHARE_PATCH=0
+    // send no content, and known token formats are masked.
+    changes: redact(changes, privacyFilter(), { sharePatch })
+      .filter((c) => c.patch)
+      .map((c) => ({ file: c.file, patch: c.patch })),
   });
   console.log(
     `[ahead] branch contracts: ${changes.length} file(s) on ${branch || "detached"} (${durability})`
@@ -104,8 +140,8 @@ async function reportContracts(force = false) {
 }
 
 async function report() {
-  const [changes, head, branch, base] = await Promise.all([
-    getPendingChanges(repoPath),
+  const [rawChanges, head, branch, base] = await Promise.all([
+    getPendingChanges(repoPath, { exclude: excludeRel }),
     getHead(repoPath),
     getBranch(repoPath),
     getBaseInfo(repoPath),
@@ -121,6 +157,7 @@ async function report() {
     }
   }
 
+  const changes = redact(rawChanges, privacyFilter(), { sharePatch });
   socket.emit("changes", { changes, branch, head, base });
   const files = changes.map((c) => c.file).join(", ");
   console.log(
@@ -220,7 +257,10 @@ const identityTimer = setInterval(() => {
 }, GIT_POLL_MS);
 
 const watcher = chokidar.watch(repoPath, {
-  ignored: (p) => p.includes("/.git/") || p.includes("/node_modules/"),
+  ignored: (p) =>
+    p.includes("/.git/") ||
+    p.includes("/node_modules/") ||
+    excludeAbs.some((x) => p === x || p.startsWith(x + "/")),
   ignoreInitial: true,
   persistent: true,
 });
@@ -229,9 +269,11 @@ watcher.on("all", schedule);
 
 console.log(`[ahead] watching ${repoPath}`);
 
-process.on("SIGINT", () => {
+function stop() {
   clearInterval(identityTimer);
   watcher.close();
   socket.close();
   process.exit(0);
-});
+}
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);

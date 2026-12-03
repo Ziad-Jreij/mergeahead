@@ -399,7 +399,7 @@
   <div id="graph">
     <svg id="wires"></svg>
     <div>
-      <div class="col-label">People</div>
+      <div class="col-label" id="peopleLabel">People</div>
       <div id="people"></div>
     </div>
     <div>
@@ -601,9 +601,17 @@ function render(state) {
   // Neutral: "main · feature/api  ·  3 people"
   const spread = $("spread");
   const nBranch = branches.length;
-  setText(spread, nBranch > 1
-    ? `${state.devs.length} people · ${nBranch} branches`
-    : `${state.devs.length} ${state.devs.length === 1 ? "person" : "people"}`);
+  // Agent mode (`ahead up`): every participant is a coding agent in its own
+  // worktree, and every one is on its own branch by design - say agents, and
+  // don't count branches as if that were news.
+  const agents = state.mode === "agents";
+  const n = state.devs.length;
+  setText($("peopleLabel"), agents ? "Agents" : "People");
+  setText(spread, agents
+    ? `${n} ${n === 1 ? "agent" : "agents"} · one worktree each`
+    : nBranch > 1
+    ? `${n} people · ${nBranch} branches`
+    : `${n} ${n === 1 ? "person" : "people"}`);
   spread.title = Object.entries(state.trees || {})
     .map(([b, who]) => `${b}: ${who.join(", ")}`).join("\n");
 
@@ -613,8 +621,10 @@ function render(state) {
   const peopleEl = $("people");
   if (!state.devs.length) {
     if (!peopleEl.querySelector(".empty")) {
-      peopleEl.innerHTML = `<div class="empty">Nobody connected yet.<br>
-        Start a connector:<br><code>node connector/index.js &lt;repo&gt; &lt;you&gt; ${esc(repoId)}</code></div>`;
+      peopleEl.innerHTML = state.mode === "agents"
+        ? `<div class="empty">No worktrees yet.<br>Run <code>ahead up</code> in your repository.</div>`
+        : `<div class="empty">Nobody connected yet.<br>
+        Start a connector:<br><code>ahead connect &lt;repo&gt; &lt;you&gt; ${esc(repoId)}</code></div>`;
     }
   } else {
     const emptyEl = peopleEl.querySelector(".empty");
@@ -895,7 +905,7 @@ function renderDiff(file) {
         <b>${esc(d.username)}${d.username === me ? " (you)" : ""}</b>
         <span class="tag">${esc(d.branch || "detached")} · ${esc(c.summary || "")}</span>
       </div>
-      ${renderPatch(c.patch)}
+      ${c.private ? `<div class="none">Content not shared — a private path (or sharing is off), so only line ranges left this machine.</div>` : renderPatch(c.patch)}
     </div>`).join("");
 }
 

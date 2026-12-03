@@ -18,10 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 20 is the floor we support (README says 18+, but store.js and the
-        # connector rely on behaviour we only test from 20). 22 catches
-        # breakage from newer Node before users hit it.
-        node: [20, 22]
+        # 20 is the floor (package.json engines). 22 and 24 catch breakage
+        # from newer Node before users hit it.
+        node: [20, 22, 24]
 
     steps:
       - uses: actions/checkout@v4
@@ -42,11 +41,11 @@ jobs:
 
       # Explicitly unset so the suite takes the offline path and never spends
       # money or depends on network. Every layer must degrade to heuristics.
-      - name: Run end-to-end suite
+      - name: Run the test suites (team mode + agent mode)
         env:
           ANTHROPIC_API_KEY: ""
           AHEAD_TOKEN: ""
-        run: node test-e2e.js
+        run: npm test
 
       # The read-only boundary is the product's security story and a one-line
       # answer in an enterprise security review. It is worth failing the build

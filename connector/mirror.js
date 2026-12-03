@@ -58,11 +58,45 @@ export function project(snapshot, { me } = {}) {
     if (me && entry.username === me) continue; // own work is not news
     contracts.push(entry);
   }
+  // Agent mode: which files every OTHER worktree is changing right now, so the
+  // pre-edit hook can say "another agent is in this file" without a network
+  // call. Team mode leaves this empty on purpose - between people on separate
+  // branches, file overlap is the noisy signal ROADMAP.md moved away from.
+  const mode = snapshot.mode === "agents" ? "agents" : "team";
+  const devs = snapshot.devs || [];
+  const worktrees = Object.fromEntries(
+    devs.filter((d) => d.worktree).map((d) => [d.username, d.worktree])
+  );
+  const files =
+    mode === "agents"
+      ? devs
+          .filter((d) => d.online !== false)
+          .flatMap((d) =>
+            (d.changes || []).map((c) => ({
+              username: d.username,
+              branch: d.branch || null,
+              file: c.file,
+              hunks: c.hunks || [],
+              summary: c.summary || "",
+              untracked: Boolean(c.untracked),
+              // Enough of their diff for an agent to see WHAT changed (a rename,
+              // a new parameter) without shipping whole files into a hook.
+              excerpt: c.patch ? c.patch.slice(0, 1200) : null,
+            }))
+          )
+      : [];
+
   return {
     repoId: snapshot.repoId,
     me: me || null,
+    mode,
+    // How hard the pre-edit guard pushes back (`ahead up --guard`). The hook's
+    // own AHEAD_GUARD environment variable still wins.
+    guard: process.env.AHEAD_GUARD || null,
     updatedAt: Date.now(),
     contracts,
+    worktrees,
+    files,
     briefing: snapshot.briefing || null,
   };
 }
@@ -85,6 +119,13 @@ export function write(repoPath, snapshot, { me } = {}) {
     ...new Set(projected.contracts.flatMap((c) => gateTerms(c.symbol))),
   ].filter(Boolean);
   writeAtomic(join(dir, "symbols.txt"), symbols.length ? symbols.join("\n") + "\n" : "");
+
+  // The second gate: paths other agents are changing. The hook greps the raw
+  // tool input for them, so only an edit to one of these files starts Node.
+  const paths = [
+    ...new Set(projected.files.filter((f) => f.username !== projected.me).map((f) => f.file)),
+  ];
+  writeAtomic(join(dir, "files.txt"), paths.length ? paths.join("\n") + "\n" : "");
 
   writeAtomic(join(dir, "state.json"), JSON.stringify(projected));
   return { dir, symbolCount: symbols.length };

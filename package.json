@@ -1,18 +1,59 @@
 {
   "name": "ahead",
   "version": "0.1.0",
-  "description": "Live pre-push collaboration layer for git teams",
+  "description": "See collisions between your parallel coding agents before they're commits. A live, read-only radar for git worktrees.",
+  "keywords": [
+    "claude-code",
+    "coding-agents",
+    "ai-agents",
+    "git",
+    "worktree",
+    "merge-conflicts",
+    "mcp",
+    "developer-tools",
+    "parallel-agents"
+  ],
+  "homepage": "https://github.com/Ziad-Jreij/ahead#readme",
+  "bugs": {
+    "url": "https://github.com/Ziad-Jreij/ahead/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ziad-Jreij/ahead.git"
+  },
+  "license": "MIT",
+  "author": "Ziad Jreij",
   "type": "module",
+  "bin": {
+    "ahead": "bin/ahead.js"
+  },
+  "files": [
+    "bin/",
+    "connector/",
+    "dashboard/",
+    "hooks/",
+    "server/",
+    "docs/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
+    "test": "node test/e2e.js && node test/agent-mode.js",
+    "test:e2e": "node test/e2e.js",
+    "test:agents": "node test/agent-mode.js",
+    "up": "node bin/ahead.js up",
+    "demo": "bash scripts/demo-agents.sh",
+    "demo:team": "bash scripts/demo-setup.sh /tmp/aheaddemo && bash scripts/start.sh",
+    "demo:contract": "bash scripts/contract-demo.sh",
     "server": "node server/index.js",
     "connector": "node connector/index.js",
-    "test": "node test-e2e.js",
     "mcp": "node connector/mcp.js",
     "start": "bash scripts/start.sh",
     "stop": "bash scripts/stop.sh",
-    "demo": "bash scripts/demo-setup.sh /tmp/aheaddemo",
     "loadtest": "node scripts/load-test.js",
-    "demo:contract": "bash scripts/contract-demo.sh",
     "prevented": "node scripts/prevented.mjs",
     "parallel": "node scripts/parallel-work.mjs"
   },
