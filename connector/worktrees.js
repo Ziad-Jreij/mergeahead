@@ -14,7 +14,7 @@
 
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { basename, resolve, sep } from "path";
+import { basename, dirname, join, resolve, sep } from "path";
 import { realpathSync } from "fs";
 
 const run = promisify(execFile);
@@ -29,6 +29,26 @@ function real(p) {
     return realpathSync(p);
   } catch {
     return resolve(p);
+  }
+}
+
+// The same path with symlinks resolved, even when it does not exist yet (an
+// agent's Write creating a new file): resolve the deepest existing ancestor and
+// re-attach the rest. Worktree roots are stored resolved, but Claude Code reports
+// paths as the user typed them; on macOS /tmp is a link to /private/tmp, so
+// without this the guard would never recognise an edit in the demo.
+export function canonicalPath(p) {
+  let head = resolve(p);
+  const tail = [];
+  for (;;) {
+    try {
+      return join(realpathSync(head), ...tail.reverse());
+    } catch {
+      const up = dirname(head);
+      if (up === head) return resolve(p);
+      tail.push(basename(head));
+      head = up;
+    }
   }
 }
 

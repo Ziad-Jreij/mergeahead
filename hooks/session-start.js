@@ -21,6 +21,7 @@ import { read } from "../connector/mirror.js";
 import { fromEntries, briefing } from "../server/registry.js";
 import { append } from "../connector/eventlog.js";
 import { ownerOf } from "./overlap.js";
+import { canonicalPath } from "../connector/worktrees.js";
 import { pathToFileURL } from "url";
 
 function readStdin() {
@@ -38,7 +39,8 @@ function readStdin() {
 // instead of discovering it one edit at a time.
 export function agentsBriefing(state, cwd) {
   if (!state || state.mode !== "agents") return null;
-  const me = (cwd && ownerOf(cwd, state.worktrees || {})?.name) || state.me;
+  const wt = state.worktrees || {};
+  const me = (cwd && (ownerOf(cwd, wt) || ownerOf(canonicalPath(cwd), wt))?.name) || state.me;
   const byAgent = new Map();
   for (const f of state.files || []) {
     if (f.username === me) continue;
@@ -73,7 +75,10 @@ async function main() {
 
   // The session's own worktree first (for `claude -w name` that is where it
   // runs), then ${CLAUDE_PROJECT_DIR} as passed by the wrapper.
-  const candidates = [payload.cwd, process.cwd(), process.argv[2]].filter(Boolean);
+  // Each also with symlinks resolved: mirrors are keyed by the resolved path.
+  const candidates = [payload.cwd, process.cwd(), process.argv[2]]
+    .filter(Boolean)
+    .flatMap((c) => [c, canonicalPath(c)]);
   const repo = candidates.find((c) => read(c)) || candidates[0];
   const state = read(repo);
   if (!state) return;

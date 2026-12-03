@@ -30,8 +30,9 @@
 set -u
 
 # Which mirror? The session's own directory first ($PWD - for `claude -w name`
-# that is the worktree), then ${CLAUDE_PROJECT_DIR} passed as $1. Each running
-# connector writes a mirror keyed by its worktree path; mirrorDir() in
+# that is the worktree), then ${CLAUDE_PROJECT_DIR} passed as $1, each also with
+# symlinks resolved (`pwd -P`), because connectors key their mirror by the
+# resolved worktree path (macOS /tmp is /private/tmp). mirrorDir() in
 # connector/mirror.js must produce the same key.
 if command -v sha256sum > /dev/null 2>&1; then
   hash() { printf '%s' "$1" | sha256sum | cut -c1-16; }
@@ -44,11 +45,16 @@ fi
 CACHE="${AHEAD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}"
 REPO=""
 DIR=""
-for CAND in "$PWD" "${1:-}"; do
-  [ -n "$CAND" ] || continue
-  D="$CACHE/ahead/$(hash "$CAND")"
-  if [ -f "$D/state.json" ]; then REPO="$CAND"; DIR="$D"; break; fi
-done
+use_mirror() {
+  [ -n "$1" ] || return 1
+  local d
+  d="$CACHE/ahead/$(hash "$1")"
+  [ -f "$d/state.json" ] || return 1
+  REPO="$1"; DIR="$d"
+}
+use_mirror "$PWD" || use_mirror "${1:-}" \
+  || use_mirror "$(pwd -P 2> /dev/null)" \
+  || { [ -n "${1:-}" ] && use_mirror "$(cd "$1" 2> /dev/null && pwd -P)"; } || true
 
 # No connector for this tree. Silence is correct.
 [ -n "$DIR" ] || exit 0

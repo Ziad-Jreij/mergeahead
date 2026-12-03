@@ -13,11 +13,13 @@
 //            decides, because both edits landing means a merge conflict later.
 //
 // Pure apart from reading the file being edited, which is how an Edit's
-// old_string is turned into line numbers. Nothing here writes to a repository.
+// old_string is turned into line numbers, and resolving symlinks in its path.
+// Nothing here writes to a repository.
 
 import { readFileSync } from "fs";
 import { relative, sep, isAbsolute } from "path";
 import { baseRange, hasBase, toBase, overlaps } from "../server/hunks.js";
+import { canonicalPath } from "../connector/worktrees.js";
 
 const MARGIN = 1; // git conflicts on adjacent lines too, not only shared ones
 const EXCERPT_LINES = 14;
@@ -102,16 +104,28 @@ function spanOf(hunks) {
 //   state   - the local mirror (connector/mirror.js project())
 //   payload - the PreToolUse input
 //   read    - injectable file reader, for tests
-export function findOverlap(state, payload, { read = (p) => readFileSync(p, "utf8") } = {}) {
+//   canon   - injectable symlink resolver, for tests
+export function findOverlap(
+  state,
+  payload,
+  { read = (p) => readFileSync(p, "utf8"), canon = canonicalPath } = {},
+) {
   if (!state || state.mode !== "agents" || !Array.isArray(state.files)) return null;
   const toolName = payload.tool_name || "";
   const input = payload.tool_input || {};
   const abs = String(input.file_path || input.notebook_path || "");
   if (!abs || !isAbsolute(abs)) return null;
 
-  const owner = ownerOf(abs, state.worktrees);
+  // Worktree roots are stored with symlinks resolved; the path Claude Code sends
+  // may not be (macOS /tmp -> /private/tmp, a symlinked projects folder).
+  let where = abs;
+  let owner = ownerOf(abs, state.worktrees);
+  if (!owner) {
+    where = canon(abs);
+    owner = where === abs ? null : ownerOf(where, state.worktrees);
+  }
   if (!owner) return null; // not inside any worktree Ahead is watching
-  const file = relative(owner.root, abs).split(sep).join("/");
+  const file = relative(owner.root, where).split(sep).join("/");
 
   const others = state.files.filter((f) => f.file === file && f.username !== owner.name);
   if (!others.length) return null;

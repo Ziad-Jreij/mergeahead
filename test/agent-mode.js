@@ -6,7 +6,7 @@
 // briefing, `ahead init`, and the whole loop end to end.
 
 import { execFileSync, spawn } from "child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join, sep } from "path";
 import { io } from "socket.io-client";
@@ -19,10 +19,14 @@ process.env.AHEAD_STATE_FILE = join(tmpdir(), `ahead-agent-mode-state.${process.
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 let passed = 0;
 
+// Throws rather than exiting, so `finally` blocks still stop the servers and
+// connectors a case started (an orphaned `ahead up` holds its port and makes the
+// next run fail somewhere confusing).
+class CheckFailed extends Error {}
 function assert(cond, label) {
   if (!cond) {
     console.error(`✗ ${label}`);
-    process.exit(1);
+    throw new CheckFailed(label);
   }
   passed++;
   console.log(`✓ ${label}`);
@@ -316,6 +320,21 @@ async function aheadUpCase() {
     const brief = hook("session-start.sh", { hook_event_name: "SessionStart", cwd: search });
     assert(brief?.additionalContext.includes("`billing`") && brief.additionalContext.includes("src/billing.py"), "a new session starts knowing what billing is changing");
 
+    // The same, opened through a symlink: Claude Code reports paths as typed, the
+    // mirror is keyed by the resolved path (macOS /tmp is /private/tmp).
+    const link = join(base, "link");
+    symlinkSync(base, link);
+    const viaLink = join(link, "shop-search");
+    const { canonicalPath } = await import("../connector/worktrees.js");
+    assert(canonicalPath(join(viaLink, "src/not-yet.py")) === join(search, "src/not-yet.py"), "a path through a symlink resolves, even for a file that does not exist yet");
+    const linked = (script, payload) => {
+      const res = execFileSync("bash", [join(ROOT, "hooks", script), viaLink], { cwd: viaLink, input: JSON.stringify(payload), env: { ...env, PWD: viaLink, AHEAD_GUARD: "" }, encoding: "utf8" });
+      return res.trim() ? JSON.parse(res).hookSpecificOutput : null;
+    };
+    const viaLinkEdit = { session_id: "s3", cwd: viaLink, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(viaLink, "src/auth.py"), old_string: "def login(user, password):", new_string: "x" } };
+    assert(linked("pre-edit.sh", viaLinkEdit)?.permissionDecision === "ask", "the guard works when the worktree is opened through a symlink");
+    assert(linked("session-start.sh", { hook_event_name: "SessionStart", cwd: viaLink })?.additionalContext.includes("`billing`"), "the briefing works through a symlink too");
+
     writeFileSync(join(search, "src/auth.py"), auth.replace("def login(user, password):", "def login(user, password, remember=False):"));
     await until(() => snap?.conflicts?.some((c) => c.file === "src/auth.py" && c.level === "hard"), "the hard conflict to appear");
     assert(!snap.tasks.some((t) => (t.key || "").startsWith("advice:branch:")), "agent mode gives no 'different branch' advice");
@@ -348,6 +367,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e.stack || e.message);
+  if (!(e instanceof CheckFailed)) console.error(e.stack || e.message);
   process.exit(1);
 });

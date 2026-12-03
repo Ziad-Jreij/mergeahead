@@ -23,10 +23,15 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BASE="${1:-/tmp/ahead-demo}"
+BASE=/tmp/ahead-demo
 SETUP_ONLY=""
-for a in "$@"; do [ "$a" = "--setup-only" ] && SETUP_ONLY=1; done
-[ "${BASE#--}" != "$BASE" ] && BASE=/tmp/ahead-demo
+for a in "$@"; do
+  case "$a" in
+    --setup-only) SETUP_ONLY=1 ;;
+    -*) ;;
+    *) BASE="$a" ;;
+  esac
+done
 
 REPO="$BASE/acme-shop"
 rm -rf "$REPO"
