@@ -157,11 +157,13 @@ Client → server:
 | `changes` | `{ changes: [...], branch?, head?, base? }` | connector, on every change |
 | `branch_contracts` | `{ branch, head, base, durability, merged, changes }` | connector, on commit/push/checkout |
 | `pushed` | `{ head, branch?, base? }` | connector; clears that participant's pending work |
+| `leave` | none | connector in agent mode, when `ahead up` stops it because its worktree was removed; the server forgets that agent at once instead of keeping it as offline |
 | `claim_task` / `task_status` | `{ taskId }` / `{ taskId, status }` | dashboard, MCP (owner-only status) |
 | `chat` | `{ username, text }` | dashboard |
 
 Server → client: `state` (the full snapshot, on every change) and `rejected` (bad
-`AHEAD_TOKEN`).
+`AHEAD_TOKEN`). A single client message may be up to 16 MB (Socket.IO's default is
+1 MB, which one agent touching a few hundred files exceeds).
 
 The snapshot:
 
@@ -174,7 +176,7 @@ The snapshot:
   conflicts: [{ file, level: "hard" | "soft", between: [a, b], reason, horizon }],
   tasks: [{ id, title, file, between, severity, prompt, status, owner, ... }],
   registry: [...],                                   // contract changes (team mode)
-  chat: [...],
+  chat: [{ id, username, text, ts }],                 // last 100
   aiNotice: null | "why the AI layer is degraded"
 }
 ```

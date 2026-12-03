@@ -373,11 +373,37 @@
 }
 #aiNotice.show { display: block; }
 #aiNotice b { font-weight: 600; }
+/* Connection trouble. A dashboard that silently keeps showing its last snapshot
+   after the server is gone looks live and isn't; say so, and dim the stale data. */
+#connNotice {
+  display: none;
+  padding: 7px 14px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: #fee2e2;
+  color: #7f1d1d;
+  border-bottom: 1px solid #fca5a5;
+}
+#connNotice.show { display: block; }
+body.stale #graphWrap, body.stale #dock { opacity: .5; }
+.empty a { color: var(--blue); }
+
+/* Narrow windows: the header wraps instead of pushing the page sideways, and the
+   two columns stack. Wires only mean something side by side, and every file
+   card already names who is changing it. */
+header { flex-wrap: wrap; row-gap: var(--s2); }
+.chip-repo { min-width: 0; max-width: 100%; }
+.chip-repo .branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  #graph { grid-template-columns: minmax(0, 1fr); row-gap: var(--s5); padding: var(--s4); }
+  #wires { display: none; }
+}
 </style>
 </head>
 <body>
 
 <div id="aiNotice" role="status"></div>
+<div id="connNotice" role="alert"></div>
 
 <header>
   <span class="dot" id="dot"></span>
@@ -448,14 +474,15 @@
 
 <script>
 const params = new URLSearchParams(location.search);
-const repoId = params.get("repo") || "default-repo";
+let repoId = params.get("repo") || "default-repo";   // settled by pickRoom() below
+let rooms = [];                                      // every room on this server
 const me     = params.get("me")   || "viewer";
 const token  = params.get("token");
 document.getElementById("me").textContent = me;
 
 const $ = (id) => document.getElementById(id);
 
-// The repo id ("team-project") is an Merge Ahead room key someone typed on a command
+// The repo id ("team-project") is a Merge Ahead room key someone typed on a command
 // line — it is not a git concept and means nothing to a newcomer. The git remote
 // is the real identity, so show that and keep the room id in the tooltip.
 //
@@ -478,8 +505,10 @@ function repoNameFrom(remote) {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const initials = (n) => n.slice(0, 2).toUpperCase();
+// By character, not UTF-16 unit, so an emoji name doesn't show half an emoji.
+const initials = (n) => Array.from(String(n)).slice(0, 2).join("").toUpperCase();
 function ago(ts) {
+  if (!Number.isFinite(ts)) return "";
   const s = Math.floor((Date.now() - ts) / 1000);
   if (s < 5) return "now";
   if (s < 60) return s + "s ago";
@@ -496,13 +525,43 @@ let dockFilter = "all";     // all | mine | conflict | advice
 
 $("meAv").textContent = initials(me);
 
-const socket = io();
+function connNotice(msg) {
+  const n = $("connNotice");
+  if (msg) { setText(n, msg); n.classList.add("show"); }
+  else n.classList.remove("show");
+  document.body.classList.toggle("stale", Boolean(msg) && latest !== null);
+}
+
+// Which room? `ahead up` prints a link with ?repo=, but people also just open
+// http://localhost:4000. When exactly one room has anyone in it, that is the
+// one they mean.
+async function pickRoom() {
+  try {
+    rooms = (await (await fetch("/healthz")).json()).rooms || [];
+  } catch {}
+  if (params.get("repo")) return;
+  const live = rooms.filter((r) => r.devs > 0);
+  if (live.length === 1) {
+    repoId = live[0].repoId;
+    params.set("repo", repoId);
+    history.replaceState(null, "", "?" + params);
+  }
+}
+
+const socket = io({ autoConnect: false });
 socket.on("connect", () => {
   $("dot").classList.remove("off");
+  connNotice(null);
   socket.emit("join", { repoId, username: me, asConnector: false, token });
 });
-socket.on("disconnect", () => $("dot").classList.add("off"));
-socket.on("rejected", ({ reason }) => alert("Merge Ahead rejected this connection: " + reason));
+const LOST = "Lost the connection to the Merge Ahead server. Reconnecting… What you see may be out of date.";
+socket.on("disconnect", () => { $("dot").classList.add("off"); connNotice(LOST); });
+socket.on("connect_error", () => { $("dot").classList.add("off"); connNotice(LOST); });
+socket.on("rejected", ({ reason }) => {
+  $("dot").classList.add("off");
+  connNotice(`The server refused this page (${reason}). Open the link with the right ?token=.`);
+});
+pickRoom().finally(() => socket.connect());
 
 /* ------------------------------------------------------------------ *
  * Keyed reconcile. The whole point: nodes that already exist are
@@ -564,6 +623,13 @@ function viewModel(state) {
 function render(state) {
   latest = state;
 
+  // The agent in focus left (its worktree was removed): release the focus, or
+  // every remaining card stays faded with nothing to explain why.
+  if (focusDev && !state.devs.some((d) => d.devId === focusDev)) {
+    focusDev = null;
+    $("focusHint").classList.remove("on");
+  }
+
   // The AI layer degrades silently by design (heuristics always work), which is
   // correct behaviour and terrible feedback. Say so out loud when it happens.
   const notice = $("aiNotice");
@@ -579,7 +645,7 @@ function render(state) {
   const name = repoNameFrom(remotes[0]);
   setText($("repo"), name || repoId);
   $("repoChip").title = name
-    ? `${remotes[0]}\nAhead room: ${repoId}`
+    ? `${remotes[0]}\nMerge Ahead room: ${repoId}`
     : `Merge Ahead room: ${repoId}\n(no git remote reported yet)`;
 
   const branches = Object.keys(state.trees || {});
@@ -621,10 +687,17 @@ function render(state) {
   const peopleEl = $("people");
   if (!state.devs.length) {
     if (!peopleEl.querySelector(".empty")) {
+      // A typo in ?repo= lands in an empty room; point at the ones that exist.
+      const others = rooms.filter((r) => r.repoId !== repoId && r.devs > 0);
+      const link = (r) => { const q = new URLSearchParams(params); q.set("repo", r.repoId);
+        return `<a href="?${esc(q.toString())}">${esc(r.repoId)}</a>`; };
+      const elsewhere = others.length
+        ? `<br><br>Nobody is in <code>${esc(repoId)}</code>. On this server: ${others.map(link).join(", ")}`
+        : "";
       peopleEl.innerHTML = state.mode === "agents"
-        ? `<div class="empty">No worktrees yet.<br>Run <code>ahead up</code> in your repository.</div>`
+        ? `<div class="empty">No worktrees yet.<br>Run <code>ahead up</code> in your repository.${elsewhere}</div>`
         : `<div class="empty">Nobody connected yet.<br>
-        Start a connector:<br><code>ahead connect &lt;repo&gt; &lt;you&gt; ${esc(repoId)}</code></div>`;
+        Start a connector:<br><code>ahead connect &lt;repo&gt; &lt;you&gt; ${esc(repoId)}</code>${elsewhere}</div>`;
     }
   } else {
     const emptyEl = peopleEl.querySelector(".empty");
@@ -715,8 +788,13 @@ function render(state) {
 
   const recsEl = $("recs");
   if (!tasks.length) {
+    // Recommendations are written after the collision is detected. Never say
+    // "nothing to reconcile" under a red card.
+    const nColl = new Set((state.conflicts || []).map((c) => c.file)).size;
     const msg = all.length
       ? `Nothing matches this filter.`
+      : nColl
+      ? `${nColl} collision${nColl === 1 ? "" : "s"} found. Writing the recommendation${nColl === 1 ? "" : "s"}…`
       : `Nothing to reconcile. The advisor is watching.`;
     recsEl.innerHTML = `<div class="none">${esc(msg)}</div>`;
   } else {
@@ -783,7 +861,7 @@ function render(state) {
   const chat = state.chat || [];
   const log = $("log");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 50;
-  reconcile(log, chat, (m) => m.ts + "|" + m.username,
+  reconcile(log, chat, (m) => m.id ?? `${m.ts}|${m.username}|${m.text}`,
     () => {
       const el = document.createElement("div");
       el.innerHTML = `<span class="w"></span> <span class="x2"></span><span class="t"></span>`;
@@ -932,11 +1010,19 @@ $("recs").addEventListener("click", (e) => {
     case "resolving":
     case "done":   socket.emit("task_status", { taskId: id, status: btn.dataset.act }); break;
     case "copy": {
-      const txt = btn.closest(".rec").querySelector(".prompt").dataset.txt || "";
-      navigator.clipboard.writeText(txt).then(() => {
-        const was = btn.textContent;
-        btn.textContent = "Copied ✓";
-        setTimeout(() => (btn.textContent = was), 1500);
+      const prompt = btn.closest(".rec").querySelector(".prompt");
+      const txt = prompt.dataset.txt || "";
+      const say = (label) => {
+        btn.textContent = label;
+        setTimeout(() => (btn.textContent = "Copy prompt"), 2500);
+      };
+      // The clipboard needs a secure context and a focused page; when it is
+      // refused, show the prompt so it can be selected by hand.
+      const write = navigator.clipboard?.writeText
+        ? navigator.clipboard.writeText(txt) : Promise.reject(new Error("no clipboard"));
+      write.then(() => say("Copied ✓"), () => {
+        prompt.classList.add("open");
+        say("Couldn't copy: select the text below");
       });
       break;
     }
@@ -996,7 +1082,11 @@ syncDockHeight();
   });
   try {
     const saved = localStorage.getItem("ahead.dockH");
-    if (saved) dock.style.height = saved;
+    if (saved) {
+      dock.style.height = saved;
+      // Dragged all the way down last time: come back collapsed, not as a sliver.
+      dock.classList.toggle("collapsed", parseFloat(saved) <= 46);
+    }
   } catch {}
 })();
 
@@ -1017,7 +1107,8 @@ $("dockHead").onclick = () => {
     dock.classList.add("collapsed");
   } else {
     dock.classList.remove("collapsed");
-    dock.style.height = dock.dataset.prevH || "320px";
+    const prev = parseFloat(dock.dataset.prevH);
+    dock.style.height = prev > 46 ? dock.dataset.prevH : "320px";
   }
   syncDockHeight();
   requestAnimationFrame(() => latest && drawWires(latest, viewModel(latest)));
@@ -1056,8 +1147,26 @@ $("msg").addEventListener("keydown", (e) => {
 });
 
 // Re-draw wires when geometry changes — never re-render the DOM for this.
-addEventListener("resize", () => latest && drawWires(latest, viewModel(latest)));
-$("graphWrap").addEventListener("scroll", () => latest && drawWires(latest, viewModel(latest)));
+// Cards enter with a short scale-in animation, so wires drawn on the render that
+// created them point at where the card WAS; redraw when it settles, and on any
+// size change (window, dock, wrapping text), once per frame at most.
+let wiresQueued = false;
+function redrawWires() {
+  if (wiresQueued) return;
+  wiresQueued = true;
+  requestAnimationFrame(() => {
+    wiresQueued = false;
+    if (latest) drawWires(latest, viewModel(latest));
+  });
+}
+addEventListener("resize", redrawWires);
+$("graphWrap").addEventListener("scroll", redrawWires);
+$("graph").addEventListener("animationend", redrawWires);
+$("graph").addEventListener("transitionend", redrawWires);
+if (typeof ResizeObserver !== "undefined") {
+  const ro = new ResizeObserver(redrawWires);
+  ["graph", "people", "files"].forEach((id) => ro.observe($(id)));
+}
 
 // Refresh only the relative timestamps. No socket traffic, no re-render, so
 // nothing on screen is torn down on a timer.

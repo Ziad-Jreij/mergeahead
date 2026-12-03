@@ -10,6 +10,7 @@ git clone https://github.com/Ziad-Jreij/mergeahead.git
 cd mergeahead
 npm install
 npm test          # both suites, offline; must pass before you open a PR
+npm run test:dashboard   # if you touched the dashboard (needs Chrome or Chromium)
 npm run demo      # see agent mode working on a realistic repo
 ```
 

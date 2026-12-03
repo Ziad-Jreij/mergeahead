@@ -272,6 +272,15 @@ console.log(`[ahead] watching ${repoPath}`);
 function stop() {
   clearInterval(identityTimer);
   watcher.close();
+  // Agent mode: `ahead up` stops a connector when its worktree is removed, so
+  // that agent is gone for good. Say so, or the server keeps it as "offline"
+  // (team-mode semantics: a closed laptop still has work on it) and every other
+  // agent keeps being warned about a worktree that no longer exists.
+  if (process.env.AHEAD_LOCAL === "1" && socket.connected) {
+    socket.emit("leave");
+    setTimeout(() => { socket.close(); process.exit(0); }, 150);
+    return;
+  }
   socket.close();
   process.exit(0);
 }

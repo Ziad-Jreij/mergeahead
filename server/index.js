@@ -72,6 +72,10 @@ const access = (req) =>
 // matters more than `cors`: CORS does not apply to WebSockets at all, so the
 // Origin check has to happen here. See server/access.js.
 const io = new Server(httpServer, {
+  // Socket.IO drops any message over 1 MB by default, silently disconnecting
+  // the sender. One agent touching a few hundred files (a formatter run, a
+  // codebase-wide rename) sends more than that, and would vanish from the room.
+  maxHttpBufferSize: 16 * 1024 * 1024,
   cors: ALLOWED_ORIGINS.length ? { origin: ALLOWED_ORIGINS } : undefined,
   allowRequest: (req, done) => {
     const verdict = access(req);
@@ -241,7 +245,10 @@ function scheduleRefine(repoId) {
 
   // Normally wait for the team to go quiet — but never push past the deadline,
   // or a continuously-active team would starve the semantic pass entirely.
-  const delay = Math.max(0, Math.min(REFINE_DEBOUNCE_MS, repo.refineDueBy - now));
+  // Without a key there is no model call to save, only a template to fill, so
+  // don't make people stare at a collision with no recommendation for seconds.
+  const quiet = process.env.ANTHROPIC_API_KEY ? REFINE_DEBOUNCE_MS : Math.min(REFINE_DEBOUNCE_MS, 250);
+  const delay = Math.max(0, Math.min(quiet, repo.refineDueBy - now));
 
   clearTimeout(repo.refineTimer);
   repo.refineTimer = setTimeout(() => {
@@ -599,15 +606,33 @@ io.on("connection", (socket) => {
   socket.on("chat", ({ username, text }) => {
     if (!joinedRepo || !text) return;
     const repo = getRepo(joinedRepo);
+    const ts = Date.now();
+    repo.chatSeq = (repo.chatSeq || 0) + 1;
     repo.chat.push({
+      // Unique even for two messages in the same millisecond; the dashboard
+      // keys its message list on it.
+      id: `${ts.toString(36)}-${repo.chatSeq}`,
       devId: devId || socket.id,
       username: username || "anon",
       text: String(text).slice(0, 500),
-      ts: Date.now(),
+      ts,
     });
     // snapshot() only slices the view; the array itself grew all day.
     if (repo.chat.length > 500) repo.chat.splice(0, repo.chat.length - 500);
     broadcast(joinedRepo);
+  });
+
+  // Agent mode: this connector's worktree was removed (connector/index.js
+  // stop()). Forget the agent now rather than keeping it as "offline" for
+  // OFFLINE_TTL_MS, which would keep warning other agents about its changes.
+  socket.on("leave", () => {
+    if (!joinedRepo || !devId) return;
+    const repo = getRepo(joinedRepo);
+    delete repo.metaByDev[devId];
+    delete repo.pendingByDev[devId];
+    registryRemove(repo.registry, devId);
+    devId = null; // the disconnect that follows must not bring it back as offline
+    update(joinedRepo);
   });
 
   socket.on("disconnect", () => {

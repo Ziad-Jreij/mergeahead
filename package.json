@@ -45,6 +45,7 @@
     "test": "node test/e2e.js && node test/agent-mode.js",
     "test:e2e": "node test/e2e.js",
     "test:agents": "node test/agent-mode.js",
+    "test:dashboard": "node test/dashboard.js",
     "up": "node bin/ahead.js up",
     "demo": "bash scripts/demo-agents.sh",
     "demo:team": "bash scripts/demo-setup.sh /tmp/aheaddemo && bash scripts/start.sh",

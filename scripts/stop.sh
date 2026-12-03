@@ -4,7 +4,7 @@
 #   bash scripts/stop.sh
 #
 # Reads .ahead-pids and stops only those processes, after checking each one is
-# actually an Merge Ahead process — so a recycled pid belonging to something else is
+# actually a Merge Ahead process — so a recycled pid belonging to something else is
 # never killed.
 
 set -uo pipefail

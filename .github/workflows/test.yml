@@ -47,6 +47,12 @@ jobs:
           AHEAD_TOKEN: ""
         run: npm test
 
+      # The dashboard's edge cases in headless Chrome (preinstalled on GitHub's
+      # Ubuntu runners). Once is enough: the browser, not Node, is what varies.
+      - name: Run the dashboard edge cases
+        if: matrix.node == 24
+        run: npm run test:dashboard
+
       # The read-only boundary is the product's security story and a one-line
       # answer in an enterprise security review. It is worth failing the build
       # over, not just documenting.

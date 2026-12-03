@@ -247,7 +247,7 @@ server.registerTool(
 server.registerTool(
   "claim_my_task",
   {
-    title: "Claim an Merge Ahead task",
+    title: "Claim a Merge Ahead task",
     description:
       "Tell the team you are taking a task, exactly as clicking Claim on the dashboard does. Use only when the developer has said they want it.",
     inputSchema: {

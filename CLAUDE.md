@@ -74,6 +74,7 @@ hooks/
 dashboard/index.html    single-file UI, no build step
 test/e2e.js             team mode, server, contracts, hooks, MCP (offline)
 test/agent-mode.js      agent mode end to end with real worktrees (offline)
+test/dashboard.js       dashboard edge cases in headless Chrome (needs Chrome)
 scripts/                demos (demo-agents.sh is the main one), backtests, load test
 ```
 
@@ -109,6 +110,7 @@ same name are one participant.
 npm install
 npm test                    # both suites, offline (~1-2 min). Must pass before any commit.
 npm run test:agents         # agent mode only
+npm run test:dashboard      # dashboard edge cases in headless Chrome (run after any dashboard change)
 npm run demo                # realistic agent-mode demo in /tmp/ahead-demo
 node bin/ahead.js up        # in any git repo with worktrees
 ```
