@@ -118,16 +118,27 @@ class Page {
 async function launchBrowser() {
   const chrome = findChrome();
   if (!chrome) { console.error("No Chrome/Chromium found; set CHROME=/path/to/chrome"); process.exit(2); }
-  const port = 9400 + Math.floor(Math.random() * 400);
-  const proc = spawn(chrome, ["--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
-    "--force-prefers-reduced-motion", `--remote-debugging-port=${port}`, `--user-data-dir=${join(TMP, "chrome")}`,
-    "about:blank"], { stdio: "ignore" });
+  // Port 0: Chrome picks a free port and prints where it listens on stderr
+  // ("DevTools listening on ws://127.0.0.1:PORT/..."), so there is no port to
+  // guess or race. CI machines start Chrome slowly, hence the long wait, and
+  // Chrome's own output is shown if it still fails.
+  const proc = spawn(chrome, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage",
+    "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-prefers-reduced-motion",
+    "--remote-debugging-port=0", `--user-data-dir=${join(TMP, "chrome")}`, "about:blank"],
+    { stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  proc.stderr.on("data", (d) => (stderr += d));
   let target;
-  for (let i = 0; i < 100 && !target; i++) {
+  for (let i = 0; i < 300 && !target && proc.exitCode === null; i++) {
     await sleep(100);
+    const port = stderr.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//)?.[1];
+    if (!port) continue;
     try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page"); } catch {}
   }
-  if (!target) throw new Error("Chrome did not start");
+  if (!target) {
+    proc.kill();
+    throw new Error(`Chrome did not start (${chrome}, exit ${proc.exitCode}). Its output:\n${stderr.trim().split("\n").slice(-15).join("\n")}`);
+  }
   const WS = globalThis.WebSocket || (await import("ws")).default;
   const ws = new WS(target.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener("open", r));
