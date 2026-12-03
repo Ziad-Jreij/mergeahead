@@ -1,12 +1,12 @@
 // The contract registry — which public symbols are in flight, on whose branch,
 // and in what direction.
 //
-// This is the thing worth owning (ROADMAP.md R1). Adapters — hooks, MCP, CLI —
+// This is the thing worth owning (docs/design/roadmap.md R1). Adapters — hooks, MCP, CLI —
 // are commodity and can be rewritten in a day. The registry is the picture no
 // single machine can assemble, because no developer's machine can see another
 // developer's unmerged branch.
 //
-// DURABILITY IS THE CENTRAL RULE (ROADMAP.md R5). The previous product failed
+// DURABILITY IS THE CENTRAL RULE (docs/design/roadmap.md R5). The previous product failed
 // because it acted on working-tree edits, which can be reverted — a teammate who
 // changed course on that basis changed course for nothing. So every entry
 // carries how real it is, and by default nothing below "committed" is ever
@@ -125,7 +125,7 @@ export function fromEntries(rows) {
 
 // Names too generic to match on safely. A symbol called `get` or `data` would
 // hit on almost any file, and a false warning on every edit is how a tool gets
-// uninstalled (ROADMAP.md R3).
+// uninstalled (docs/design/roadmap.md R3).
 const TOO_GENERIC = new Set([
   "get", "set", "add", "run", "new", "data", "value", "item", "name", "id",
   "type", "key", "list", "map", "next", "init", "main", "test", "handler",
@@ -250,7 +250,7 @@ export function match(reg, text, { excludeDev, minDurability = "committed", limi
 // ---------------------------------------------------------------------------
 
 // One short paragraph for the SessionStart hook. This is the everyday value
-// that keeps Ahead installed between rare catches (ROADMAP.md R4), so it has to
+// that keeps Ahead installed between rare catches (docs/design/roadmap.md R4), so it has to
 // be genuinely useful and genuinely short. Returns null when there is nothing
 // worth saying — silence is the correct default.
 export function briefing(reg, { excludeDev, minDurability = "committed", limit = 6 } = {}) {

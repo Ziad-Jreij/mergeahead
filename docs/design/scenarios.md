@@ -1,4 +1,4 @@
-# SCENARIOS.md — what Ahead must handle, per layer
+# scenarios.md — what Ahead must handle, per layer
 
 The checklist we build against. Before changing a layer, read its section; after
 changing it, update the Status column honestly. A scenario is not "covered"
@@ -15,7 +15,7 @@ because the code looks like it would work — only because something exercised i
 
 | Mark | Meaning |
 |---|---|
-| ✅ | Asserted in `test-e2e.js` — regressions will fail the suite |
+| ✅ | Asserted in `test/e2e.js` — regressions will fail the suite |
 | 🟡 | Verified by hand against the live demo, but nothing guards it |
 | ⬜ | Known gap. Either unbuilt, or built and never exercised |
 
@@ -36,7 +36,7 @@ Watches one working tree. Read-only against the repo.
 | C5d | **Commit within the first seconds after the connector starts** | Reported. Used to be silently absorbed: the identity poll took its baseline on its first 5s tick, so anything committed before then was treated as already known and never reached the registry | 🟡 verified by `npm run demo:contract` |
 | C5c | **Commit or push with no working-tree change** | Same root cause: HEAD moves, no file event, so `pushed` never fired. Same fix | 🟡 verified by hand |
 | C6 | File edited, then reverted | Change disappears from the snapshot | 🟡 |
-| C7 | **Untracked (brand new) file** | Should appear as a whole-file change | ⬜ **gap** — `git diff HEAD` skips it; needs `git status --porcelain` |
+| C7 | **Untracked (brand new) file** | Should appear as a whole-file change | ✅ `git ls-files --others`, whole-file hunk; binaries share no content (`test/agent-mode.js`) |
 | C8 | Diff larger than 6000 chars | `patch` truncated, hunks still complete | 🟡 |
 | C9 | Binary file changed | Should not emit a garbage patch | ⬜ untested |
 | C10 | File deleted | Appears as a change on that path | ⬜ untested |
@@ -61,7 +61,7 @@ Holds live state per repo, detects conflicts, owns task lifecycle.
 | S3 | Dashboard viewer joins | Does **not** register a working tree | ✅ |
 | S4 | Connector disconnects | Marked `online:false`, work retained | 🟡 |
 | S5 | Viewer/MCP disconnects | Must **not** mark the developer offline | 🟡 |
-| S6 | Offline past TTL (5 min) | Reaped from the room | ⬜ untested (timer path) |
+| S6 | Offline past TTL (8 h, `AHEAD_OFFLINE_TTL_MS`) | Reaped from the room | ⬜ untested (timer path) |
 | S7 | `AHEAD_TOKEN` set, wrong token | `rejected` event, no join | ✅ |
 | S8 | `AHEAD_TOKEN` set, right token | Admitted | ✅ |
 | S9 | Overlapping line ranges | `hard` | ✅ |
@@ -73,7 +73,7 @@ Holds live state per repo, detects conflicts, owns task lifecycle.
 | S15 | Non-owner sends `task_status` | Ignored | ✅ |
 | S16 | Owner sends `task_status` | Applied | ✅ |
 | S17 | Devs on different branches | `sameTree:false`, `trees` grouped | ✅ |
-| S18 | Server restart | ⬜ **gap** — in-memory, all tasks and claims lost |
+| S18 | Server restart | ✅ tasks, claims and chat persist (`server/store.js`); connectors resend live diffs on reconnect |
 | S19 | Two repos at once | Rooms isolated | ⬜ untested |
 | S20 | Broadcast never blocks on the model | Heuristic goes out immediately; refine follows | 🟡 |
 
@@ -106,14 +106,14 @@ Holds live state per repo, detects conflicts, owns task lifecycle.
 
 ## 3b. Contract extraction (`server/contracts.js`, `connector/gitDiff.js`)
 
-The core of the agent coordination layer (`ROADMAP.md`). Two layers, same shape
+The core of the agent coordination layer (`roadmap.md`). Two layers, same shape
 as conflicts: a pure heuristic that always works, and a model layer that falls
 back to it.
 
 | # | Scenario | Expected | Status |
 |---|---|---|---|
 | X1 | Branch changes a public function | Reported with `kind` and `breaking` | ✅ |
-| X2 | Branch diff measured from merge-base, not working tree | Durable signal only (`ROADMAP.md` R5) | ✅ |
+| X2 | Branch diff measured from merge-base, not working tree | Durable signal only (`roadmap.md` R5) | ✅ |
 | X3 | Diff carries context lines | Class field distinguishable from a local variable | ✅ |
 | X4 | Unchanged local variable nearby | Not reported as a change | ✅ |
 | X5 | Heuristic confidence | Always `low` - it reads text, not types | ✅ |
@@ -131,14 +131,14 @@ back to it.
 > X6 is deliberate. The heuristic finds definition-shaped lines, so field changes
 > are invisible to it - and a field change was the flagship case in the roadmap's
 > worked example. Widening the pattern was tried and produced a ~50% false
-> positive rate on locals and annotations, which `ROADMAP.md` R3 rules out.
+> positive rate on locals and annotations, which `roadmap.md` R3 rules out.
 > Precision in the fallback, recall from the model.
 
 ---
 
 ## 3c. Contract registry (`server/registry.js`)
 
-What the hook reads, and the asset worth owning (`ROADMAP.md` R1). Pure module:
+What the hook reads, and the asset worth owning (`roadmap.md` R1). Pure module:
 state in, ranked answers out.
 
 | # | Scenario | Expected | Status |
@@ -353,4 +353,4 @@ These hold across every layer. Breaking one is a design regression, not a bug.
 4. **Identity is the username** within a repo room, shared by that developer's
    connector, dashboard tab, and MCP server. (`S2`)
 5. **Data shapes stay stable.** Change one and update server, connector,
-   dashboard, and `test-e2e.js` together.
+   dashboard, and `test/e2e.js` together.

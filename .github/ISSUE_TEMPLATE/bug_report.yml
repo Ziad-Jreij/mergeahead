@@ -1,0 +1,30 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Commands you ran, how your worktrees are laid out, and what the agent was editing. `npm run demo` is a handy baseline.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The `ahead up` terminal output, and `.git/ahead-logs/<worktree>.log` if relevant. Please remove anything private.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `ahead --version`, `node --version`, `git --version`, and your OS
+    validations:
+      required: true

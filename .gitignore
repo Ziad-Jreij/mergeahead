@@ -7,3 +7,7 @@ node_modules/
 .ahead-logs/
 .ahead-state.json
 .ahead-contract-pids
+
+# Claude Code: personal settings and agent worktrees
+.claude/settings.local.json
+.claude/worktrees/

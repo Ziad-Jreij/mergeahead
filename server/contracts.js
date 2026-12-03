@@ -1,6 +1,6 @@
 // Contract extraction — what did this diff change about the PUBLIC surface?
 //
-// This is the core of the agent coordination layer (ROADMAP.md §1). Everything
+// This is the core of the agent coordination layer (docs/design/roadmap.md §1). Everything
 // else is plumbing around the answer to one question:
 //
 //   "If I merge this branch, what could break in code I haven't seen?"
@@ -18,7 +18,7 @@
 // Layer 2 is language-agnostic on purpose. A compiler-based extractor is more
 // precise but must be written per language; the model works on whatever the
 // customer actually writes, from day one. The TypeScript compiler layer
-// (ROADMAP.md Phase 1.5) becomes ground truth later and corrects this one.
+// (docs/design/roadmap.md Phase 1.5) becomes ground truth later and corrects this one.
 //
 // AFFORDABLE BECAUSE IT IS RARE. This runs when a developer pushes, not on every
 // keystroke — roughly ten times per developer per day. That is what makes a
@@ -362,7 +362,7 @@ ${patch}`,
 // Files that cannot define a public contract, so extraction on them is pure
 // noise and pure cost.
 //
-// Found by backtesting real history: a heading in ROADMAP.md was reported as a
+// Found by backtesting real history: a heading in docs/design/roadmap.md was reported as a
 // `behaviour_changed` breaking contract. It is a markdown document. Prose has no
 // callers.
 //

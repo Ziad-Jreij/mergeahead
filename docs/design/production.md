@@ -1,9 +1,9 @@
-# PRODUCTION.md — what Ahead needs before a real team runs on it
+# production.md — what Ahead needs before a real team runs on it
 
-Companion to `CLAUDE.md` (what Ahead is and why it's shaped this way) and
-`SCENARIOS.md` (what each layer must handle, with an honest status column).
+Companion to `CLAUDE.md` (repo root) (what Ahead is and why it's shaped this way) and
+`scenarios.md` (what each layer must handle, with an honest status column).
 
-> **Read `ROADMAP.md` first.** The product has been repositioned from a
+> **Read `roadmap.md` first.** The product has been repositioned from a
 > pre-push conflict dashboard to a cross-branch contract guard for teams of
 > coding agents. The hardening work below still applies — it is the same
 > server, connector, advisor and read-only boundary — but the *feature* being
@@ -14,7 +14,7 @@ This document answers one question: **what stands between the current MVP and te
 people on one repo trusting it during a working day.**
 
 It is deliberately *subtractive about scope and additive about robustness*. Every
-feature described in `CLAUDE.md` stays. Nothing here proposes replacing the
+feature described in `CLAUDE.md` (repo root) stays. Nothing here proposes replacing the
 canvas, the advisor, the MCP layer, or the read-only boundary. The gaps below are
 about survivability, cost, trust, and advisor quality — not about the idea.
 
@@ -37,7 +37,7 @@ Being specific here is what makes the rest of the document decidable.
 Everything below is scoped to that. At 10 users you do **not** need horizontal
 scaling, delta broadcasts, a queue, or Kubernetes. Single process, one repo room,
 a small database. Resist the urge to build for 1000 — the design target in
-`SCENARIOS.md` §7 is 3–10 and the graph stops being the right picture past that.
+`scenarios.md` §7 is 3–10 and the graph stops being the right picture past that.
 
 ---
 
@@ -53,14 +53,14 @@ that makes Ahead worth using.
 | Semantic conflict classification at symbol level | `detectAllSemantic()` | Line overlap alone produces false confidence; this is the real signal |
 | Read-only advisor producing owned tasks | `advisor.js` | The defining feature and the safety boundary |
 | Deterministic offline advisories (branch drift, desync, mixed remotes, wide surface) | `proposeAdvisories()` | Works with no API key, self-clears, keyed against duplication. Genuinely good design |
-| Horizon (`now` / `later` / `unsure`) separate from severity | `horizonFor()` + `SCENARIOS.md` §6 | "How bad" and "when" are different questions. Most tools conflate them |
+| Horizon (`now` / `later` / `unsure`) separate from severity | `horizonFor()` + `scenarios.md` §6 | "How bad" and "when" are different questions. Most tools conflate them |
 | Per-file task grouping instead of pairwise | `taskKey()` → `conflict:${file}` | Already fixed the C(N,2) explosion. Critical at 10 people |
 | MCP server for each developer's own agent | `connector/mcp.js` | The agent-to-agent half of the vision, correctly pull-only |
 | Identity = username across connector + dashboard + MCP | throughout | Makes ownership meaningful |
 | Offline degradation everywhere | `conflicts.js`, `advisor.js` | No key ⇒ reduced quality, never a blank screen |
 
 **Architectural invariants that must survive every change below** (from
-`SCENARIOS.md` §8): Ahead never acts; the dashboard never waits on the model;
+`scenarios.md` §8): Ahead never acts; the dashboard never waits on the model;
 offline still works; identity is the username; data shapes change in all four
 consumers at once.
 
@@ -92,7 +92,7 @@ Rank by *what breaks a real team's day*, not by what's hardest.
 | P1-3 | **No API concurrency cap or rate-limit handling** | `detectAllSemantic()` runs `Promise.all` over every heuristic conflict, uncapped. Ten people on one hot file = 45 pairs = 45 simultaneous requests. 429s follow, and P0-4 hides them. | `conflicts.js` |
 | P1-4 | **No request timeout** | SDK default is 10 min with 2 retries — up to ~30 min wall clock. `repo.inFlight` holds that file's key the entire time, blocking any task for it. | `conflicts.js`, `advisor.js` |
 | P1-5 | **Unbounded memory** | `repo.chat` is `push`ed forever (only the *snapshot* slices to 100). `repo.tasks` keeps every `done` task for the process lifetime. Both grow all day. | `server/index.js` |
-| P1-6 | **Untracked files invisible** | `git diff HEAD` skips them. A new file is exactly where a collision is most likely (two people both creating `src/auth/session.py`) and Ahead cannot see it. `SCENARIOS.md` C7. | `gitDiff.js` |
+| P1-6 | **Untracked files invisible** | `git diff HEAD` skips them. A new file is exactly where a collision is most likely (two people both creating `src/auth/session.py`) and Ahead cannot see it. `scenarios.md` C7. | `gitDiff.js` |
 | P1-7 | **No privacy control** | Every viewer receives every developer's full patch text in every snapshot. There is no way to exclude a file, pause sharing, or work on something sensitive without broadcasting it. | `server/index.js:snapshot()` |
 | P1-8 | **No operational surface** | No health endpoint, no readiness check, no structured logs, no metrics, no supervision beyond `nohup` + a pid file. | `server/`, `scripts/` |
 
@@ -100,12 +100,12 @@ Rank by *what breaks a real team's day*, not by what's hardest.
 
 | # | Item | Note |
 |---|---|---|
-| P2-1 | Full-snapshot broadcasts | 30 KB at 8×6 (`SCENARIOS.md` §7). Fine at 10. Revisit only if the team grows |
+| P2-1 | Full-snapshot broadcasts | 30 KB at 8×6 (`scenarios.md` §7). Fine at 10. Revisit only if the team grows |
 | P2-2 | No browser tests | The dashboard is the weakest-tested layer — everything 🟡 at best |
-| P2-3 | Binary files, deleted files | `SCENARIOS.md` C9, C10 — untested paths |
+| P2-3 | Binary files, deleted files | `scenarios.md` C9, C10 — untested paths |
 | P2-4 | No protocol version field | Connector/server skew after an upgrade fails confusingly |
 | P2-5 | G12 (branch already merged) | Documented limit. Leave it |
-| P2-6 | Two connectors, same username | Documented, unhandled (`SCENARIOS.md` C17) |
+| P2-6 | Two connectors, same username | Documented, unhandled (`scenarios.md` C17) |
 
 ---
 
@@ -277,7 +277,7 @@ first by anyone approving this internally.
 | S7 | No pause | A "pause sharing" toggle in the connector. Someone will need it, and if it doesn't exist they'll kill the daemon and never restart it |
 | S8 | Unbounded server-side payloads | The 6000-char cap is enforced in the connector only. Enforce it server-side too, plus a max file count per `changes` event |
 | S9 | Secrets in diffs | A tracked config file with a credential is broadcast to everyone and sent to the API. At minimum, pattern-scan patches in the connector and redact obvious key shapes |
-| S10 | Chat and usernames rendered in the dashboard | `esc()` is used at the render sites reviewed — keep it that way, and add a test. `SCENARIOS.md` D20 is 🟡 |
+| S10 | Chat and usernames rendered in the dashboard | `esc()` is used at the render sites reviewed — keep it that way, and add a test. `scenarios.md` D20 is 🟡 |
 
 ---
 
@@ -318,7 +318,7 @@ Then fix the lifecycle bugs that persistence alone doesn't solve:
 | O6 | Error visibility | Typed SDK error handling (`RateLimitError`, `AuthenticationError`, `APIConnectionError`) instead of `catch {}`, surfaced as a dashboard banner. **This is P0-4 and it belongs in the first push** |
 | O7 | Backup | SQLite file to a nightly snapshot. Small, cheap, worth it |
 | O8 | Version handshake | Connector sends its version on `join`; server warns on mismatch. Fixes P2-4 |
-| O9 | CI | `node test-e2e.js` on every push. Requires P0-8 first |
+| O9 | CI | `node test/e2e.js` on every push. Requires P0-8 first |
 | O10 | Connector install path | Ten people should not run `node connector/index.js /path alice team-project` by hand. A `npx ahead-connect` or a tiny launchd/systemd user unit per machine — adoption dies on setup friction |
 
 ---
@@ -329,19 +329,19 @@ The existing 56-assertion offline suite is genuinely good and covers the server
 contract well. The gaps that matter at 10 users, in priority order:
 
 1. **Reaper + task lifecycle interaction** (P0-2) — assert that a dev going offline
-   does not `done` a claimed task. `SCENARIOS.md` S6 is ⬜ and it's now the highest-
+   does not `done` a claimed task. `scenarios.md` S6 is ⬜ and it's now the highest-
    value untested path in the system.
 2. **Crowd conflicts** (P0-3) — 3+ devs on one file; assert every participant
    appears and the prompt addresses the claimer.
 3. **Cost guard** — assert the debounce actually collapses N rapid changes into one
    model call, and that the cache prevents a second call for identical diffs
-   (`SCENARIOS.md` A6, ⬜).
+   (`scenarios.md` A6, ⬜).
 4. **Reconnect identity + task re-attachment** — extends the existing S2 coverage.
 5. **git failure paths** (P1-1) — assert a `maxBuffer` overflow reports an *error
    state*, not a clean tree.
 6. **A single smoke browser test** — load the dashboard, apply a snapshot, assert
    the graph renders and escaping holds. One Playwright test moves the whole
-   `SCENARIOS.md` §4 table off 🟡.
+   `scenarios.md` §4 table off 🟡.
 
 ---
 
@@ -368,7 +368,7 @@ Ordered so each phase leaves the system in a shippable state.
   Node 20 has no built-in `node:sqlite`, and the data is tens of KB that we
   never query. Revisit if state needs querying or passes a megabyte
 - ✅ P0-8 `git init` + baseline commit
-- ✅ CI running `node test-e2e.js` on Node 20 and 22, offline, plus a build-
+- ✅ CI running `node test/e2e.js` on Node 20 and 22, offline, plus a build-
   failing assertion that the advisor never imports `fs` or `child_process`
 
 **Ship gate:** restart the server mid-session — every claim survives. Run a normal
@@ -376,7 +376,7 @@ day and read the actual dollar figure from logged usage.
 
 > **Status:** Phase 1 complete. The
 > dollar figure is now measurable — `curl /healthz` reports real token usage and
-> an estimated cost per model. `DEPLOY.md` is the runbook.
+> an estimated cost per model. `../team-mode.md` is the runbook.
 
 ### Phase 2 — Don't lie, don't leak *(the gate to being trusted)*
 - P0-2 offline/gone split; never auto-`done` a claimed task; re-attach on return
@@ -416,13 +416,13 @@ nothing else occupies.
 
 | Not building | Why |
 |---|---|
-| **Auto-resolving conflicts** | Breaks the hard boundary in `CLAUDE.md`. The human-in-the-loop paste *is* the ownership signal. Remove it and Ahead becomes a merge bot nobody trusts |
+| **Auto-resolving conflicts** | Breaks the hard boundary in `CLAUDE.md` (repo root). The human-in-the-loop paste *is* the ownership signal. Remove it and Ahead becomes a merge bot nobody trusts |
 | **Ahead driving anyone's editor or agent** | Same boundary. Control flows one way: the developer's agent pulls |
 | **PR review, CI status, issue tracking** | GitHub does these. Ahead's entire value is the window *before* the push |
 | **A merge queue** | Post-push. Different problem, crowded space |
 | **Multi-tenant SaaS** | Uncommitted proprietary source. Self-hosted per team is the right shape, and it's also what makes S5 answerable |
 | **Chat as a product** | The alignment chat exists to caption a conflict in place. It must never grow into Slack |
-| **Supporting 50+ developers on the canvas** | `SCENARIOS.md` §7 measured it: the graph stops being the right picture. A different visualization for a different scale is a different product |
+| **Supporting 50+ developers on the canvas** | `scenarios.md` §7 measured it: the graph stops being the right picture. A different visualization for a different scale is a different product |
 
 ---
 

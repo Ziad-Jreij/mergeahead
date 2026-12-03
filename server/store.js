@@ -1,6 +1,6 @@
 // Durable state, so a restart doesn't erase who is handling what.
 //
-// PRODUCTION.md §6 called for SQLite. This is a deliberate step down, for
+// docs/design/production.md §6 called for SQLite. This is a deliberate step down, for
 // reasons that only became clear at implementation time:
 //
 //   · better-sqlite3 is a native module. On the target VM that means build

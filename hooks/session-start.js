@@ -1,4 +1,4 @@
-// Ahead — SessionStart briefing (ROADMAP.md Phase 1.5).
+// Ahead — SessionStart briefing (docs/design/roadmap.md Phase 1.5).
 //
 // Runs once when a Claude Code session opens and injects a short summary of what
 // is in flight on other branches. The developer sees nothing; their agent starts

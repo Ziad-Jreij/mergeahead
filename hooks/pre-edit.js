@@ -1,4 +1,4 @@
-// Ahead — PreToolUse slow path (ROADMAP.md Phase 1.4).
+// Ahead — PreToolUse slow path (docs/design/roadmap.md Phase 1.4).
 //
 // Only reached when hooks/pre-edit.sh has already found that the edit mentions
 // a symbol in flight somewhere on the team. That gate is deliberately crude, so
@@ -136,7 +136,7 @@ async function main() {
     const registry = fromEntries(state.contracts);
     const hits = match(registry, text, { excludeDev: state.me || undefined, limit: MAX_SHOWN });
     if (hits.length) {
-      // Record it — the prevented-break log (ROADMAP.md 1.6). Never throws.
+      // Record it — the prevented-break log (docs/design/roadmap.md 1.6). Never throws.
       append(repo, {
         type: "warning",
         me: state.me || null,

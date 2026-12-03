@@ -1,4 +1,12 @@
-# DEPLOY.md — running Ahead on a VM for a two-person test
+# Team mode — Ahead across several machines
+
+Agent mode (`ahead up`, see the [README](../README.md)) runs everything on one
+machine. Team mode is the original setup: one small server, and each developer
+running a connector on their own machine. It adds the **contract guard** — warning
+an agent when the code it is about to write depends on a function, field or
+endpoint a teammate is changing on another branch.
+
+This page is the runbook for a two-person test on a VM.
 
 What this test is for: finding out whether the **contract guard** works between two
 real people — whether one developer's agent writes different code because Ahead told
@@ -12,7 +20,7 @@ Follow this top to bottom. It takes about 30 minutes.
 
 > **Scope.** This is a *trusted two-person test*, not a hardened deployment. Auth is
 > one shared token, and there is no TLS unless you add the reverse proxy in §7.
-> `PRODUCTION.md` §5 covers what that leaves open.
+> [`docs/design/production.md`](design/production.md) §5 covers what that leaves open.
 >
 > **What leaves your machines.** Your branches' diffs go to the VM, and from the VM to
 > the Anthropic API for contract extraction. Agree to that with your colleague — and,
@@ -54,7 +62,7 @@ The server does **not** need a clone of your project — it only receives diffs.
 Ahead:
 
 ```bash
-git clone git@github.com:Ziad-Jreij/ahead.git ~/ahead
+git clone https://github.com/Ziad-Jreij/ahead.git ~/ahead
 cd ~/ahead && npm install
 ```
 
@@ -75,10 +83,15 @@ Set:
 ```bash
 ANTHROPIC_API_KEY=sk-ant-...
 AHEAD_TOKEN=<the hex string you just generated>
+AHEAD_HOST=0.0.0.0
 ```
 
-The model defaults are already right: `claude-haiku-4-5` for extraction (runs on every
-push, cheap), `claude-opus-5` only for the legacy advisor.
+`AHEAD_HOST=0.0.0.0` is what makes the server reachable from other machines. The
+default is `127.0.0.1` (this machine only), so a server started by accident is never
+exposed.
+
+The model defaults are already right: `claude-haiku-5-5` for extraction (runs on every
+push, cheap), `claude-opus-5-5` only for the advisor.
 
 **The API key lives on the VM only.** Extraction happens server-side, so the
 developer machines never need it. One key, one place.
@@ -97,10 +110,10 @@ npm run server
 You want exactly this:
 
 ```
-Ahead sync server on http://localhost:4000
+Ahead sync server on http://0.0.0.0:4000
 [ahead] shared-token auth: on
-[ahead] models — classify: claude-haiku-4-5 · advisor: claude-opus-5
-[ahead] Anthropic API reachable (claude-haiku-4-5) — semantic conflicts + advisor: ON
+[ahead] models — classify: claude-haiku-5-5 · advisor: claude-opus-5-5
+[ahead] Anthropic API reachable (claude-haiku-5-5) — semantic conflicts + advisor: ON
 ```
 
 That last line is a real API call made at boot. A bad key gives
@@ -202,13 +215,13 @@ the username is the identity.
 
 ```bash
 git clone <your-project-repo> ~/work/project
-git clone git@github.com:Ziad-Jreij/ahead.git ~/ahead && (cd ~/ahead && npm install)
+git clone https://github.com/Ziad-Jreij/ahead.git ~/ahead && (cd ~/ahead && npm install)
 
 # put these two in your shell profile
 export AHEAD_TOKEN=<the same hex string>
 export AHEAD_SERVER=http://<vm-ip>:4000
 
-node ~/ahead/connector/index.js ~/work/project alice team-project "$AHEAD_SERVER"
+node ~/ahead/bin/ahead.js connect ~/work/project alice team-project "$AHEAD_SERVER"
 ```
 
 Your colleague runs the same with their own username. **The third argument
@@ -228,51 +241,23 @@ read — **no connector, no warnings**, silently.
 
 ## 9. Each developer's machine: the hooks
 
-In `~/work/project/.claude/settings.local.json` (the `.local` file is gitignored, so
-this stays on your machine):
+From inside your project, once:
 
-```json
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/YOU/ahead/hooks/session-start.sh",
-            "args": ["${CLAUDE_PROJECT_DIR}"],
-            "timeout": 5
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/YOU/ahead/hooks/pre-edit.sh",
-            "args": ["${CLAUDE_PROJECT_DIR}"],
-            "timeout": 5,
-            "statusMessage": "Checking team contracts…"
-          }
-        ]
-      }
-    ]
-  }
-}
+```bash
+cd ~/work/project
+node ~/ahead/bin/ahead.js init --project
 ```
 
-Use absolute paths. Open Claude Code in `~/work/project` and run `/hooks` to confirm
-both are registered.
+That writes the two hooks (SessionStart and PreToolUse) into
+`.claude/settings.local.json`, which is gitignored, so it stays on your machine.
+Open Claude Code in `~/work/project` and run `/hooks` to confirm both are registered.
 
-**Uninstall** is deleting that file. The hooks never block an edit on any path —
+**Uninstall** is `node ~/ahead/bin/ahead.js init --project --remove`. The hooks never block an edit on any path —
 worst case, they stay silent.
 
 Optional extras, not needed for the test: the dashboard
 (`http://<vm-ip>:4000/?repo=team-project&me=alice&token=<token>`) and the MCP server
-(`hooks/README.md` and `README.md`).
+([`hooks/README.md`](../hooks/README.md) and the [README](../README.md)).
 
 ---
 

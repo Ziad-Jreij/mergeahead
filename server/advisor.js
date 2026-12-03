@@ -22,7 +22,7 @@ import { requestShape, advisorModel } from "./model.js";
 // deduped by taskKey, so a busy day is tens of calls — not thousands. Its
 // output is the paste-ready prompt, i.e. the product the developer actually
 // reads. That makes it the right place to keep an expensive model, even while
-// classification (server/conflicts.js) runs on a cheap one. See PRODUCTION.md §3.
+// classification (server/conflicts.js) runs on a cheap one. See docs/design/production.md §3.
 //
 // The default lives in server/model.js (advisorModel).
 

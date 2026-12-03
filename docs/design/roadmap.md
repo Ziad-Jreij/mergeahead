@@ -1,6 +1,6 @@
-# ROADMAP.md — from conflict dashboard to agent coordination layer
+# roadmap.md — from conflict dashboard to agent coordination layer
 
-Companion to `PRODUCTION.md` (hardening the infrastructure) and `SCENARIOS.md`
+Companion to `production.md` (hardening the infrastructure) and `scenarios.md`
 (what each layer must handle). This one answers a different question: **what are
 we actually building, for whom, and what will kill it.**
 
@@ -284,7 +284,7 @@ examples from the customer's own codebase for the demo.**
 | 2.3 | **MCP parity** — same tools working in Cursor as in Claude Code (R1) |
 | 2.4 | **Branch intent** (Tier 2 context) — declared by the agent at start, dies at merge (R5) |
 | 2.5 | Dashboard repurposed: registry view, prevented-break log, "what does it know about me?" |
-| 2.6 | Carry over `PRODUCTION.md` Phase 2 — per-user identity, TLS, `.aheadignore`, git-failure honesty |
+| 2.6 | Carry over `production.md` Phase 2 — per-user identity, TLS, `.aheadignore`, git-failure honesty |
 
 > **Gate:** identical catch demonstrated through two different agents and the
 > CLI. No vendor-specific logic above the adapter line.

@@ -38,7 +38,7 @@ const MODE = process.env.AHEAD_MODE === "agents" ? "agents" : "team";
 //
 // Raised from 800ms: the heuristic already broadcasts instantly, so this delay
 // costs no perceived liveness, and every burst it collapses is a burst of API
-// calls not made. This is the single biggest cost lever (PRODUCTION.md §3).
+// calls not made. This is the single biggest cost lever (docs/design/production.md §3).
 const REFINE_DEBOUNCE_MS = Number(process.env.AHEAD_REFINE_DEBOUNCE_MS || 6000);
 
 // ...but a pure trailing debounce STARVES: with several developers each sending
@@ -155,7 +155,7 @@ function getRepo(repoId) {
       refineTimer: null,
       refineDueBy: 0,
       // The contract registry — which public symbols are in flight across every
-      // branch in this room. The coordination layer proper (ROADMAP.md).
+      // branch in this room. The coordination layer proper (docs/design/roadmap.md).
       registry: createRegistry(),
       extracting: new Set(),
     });
@@ -501,7 +501,7 @@ io.on("connection", (socket) => {
   //
   // Arrives on commit, push, checkout and reconnect — never on a keystroke. The
   // diff is merge-base..HEAD, so everything here is durable by construction
-  // (ROADMAP.md R5); working-tree edits travel on `changes` and never reach the
+  // (docs/design/roadmap.md R5); working-tree edits travel on `changes` and never reach the
   // registry.
   socket.on("branch_contracts", async ({ branch, durability, changes, merged }) => {
     if (!joinedRepo || !devId) return;
@@ -651,7 +651,7 @@ const reaper = setInterval(() => {
     if (changed) update(repoId);
   }
   // Configurable so the reap path is testable at all — it was the one lifecycle
-  // branch nothing exercised (SCENARIOS.md S6).
+  // branch nothing exercised (docs/design/scenarios.md S6).
 }, Number(process.env.AHEAD_REAP_INTERVAL_MS || 60 * 1000));
 reaper.unref?.();
 
@@ -724,5 +724,5 @@ httpServer.listen(PORT, BIND_HOST, () => {
   verifyApiKey();
 });
 
-// Exported so test-e2e.js can boot and shut down the server in-process.
+// Exported so test/e2e.js can boot and shut down the server in-process.
 export { httpServer, io };

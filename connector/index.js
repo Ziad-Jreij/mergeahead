@@ -93,7 +93,7 @@ async function identity() {
 // revertible signal. This fires only when HEAD moves (a commit or a push) and
 // describes merge-base..HEAD: work that actually exists and will land.
 //
-// That split is the durability rule from ROADMAP.md R5 expressed in the wiring
+// That split is the durability rule from docs/design/roadmap.md R5 expressed in the wiring
 // rather than only in the registry. It is also what keeps extraction affordable:
 // a handful of calls per developer per day instead of one per keystroke.
 // branch@head as last REPORTED to the server. The poll below compares against

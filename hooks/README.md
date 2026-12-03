@@ -1,73 +1,64 @@
 # Ahead hooks
 
-How the contract registry reaches a developer's coding agent. This is the
-delivery layer; the intelligence is server-side and agent-agnostic on purpose
-(`ROADMAP.md` R1 — own the registry, not the integration).
+How Ahead reaches a coding agent. Two Claude Code hooks read a local mirror that the
+connector keeps current. They never touch the network, and they stay silent in any
+repository where Ahead isn't running.
 
 ## Install
 
-Add to `.claude/settings.json` in the repo you work in:
+```bash
+ahead init              # your user settings: works in every worktree
+ahead init --project    # or: this repo's .claude/settings.local.json only
+ahead init --remove     # uninstall (add --project if you installed it there)
+```
+
+`ahead init` merges two entries into the settings file and keeps everything else
+(a backup is written next to it as `*.ahead-backup`). It refuses to touch a settings
+file it can't parse. What it adds:
 
 ```json
 {
   "hooks": {
     "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/path/to/ahead/hooks/session-start.sh",
-            "args": ["${CLAUDE_PROJECT_DIR}"],
-            "timeout": 5
-          }
-        ]
-      }
+      { "hooks": [{ "type": "command", "command": "/path/to/ahead/hooks/session-start.sh",
+                    "args": ["${CLAUDE_PROJECT_DIR}"], "timeout": 5 }] }
     ],
     "PreToolUse": [
-      {
-        "matcher": "Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/path/to/ahead/hooks/pre-edit.sh",
-            "args": ["${CLAUDE_PROJECT_DIR}"],
-            "timeout": 5,
-            "statusMessage": "Checking team contracts…"
-          }
-        ]
-      }
+      { "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "/path/to/ahead/hooks/pre-edit.sh",
+                    "args": ["${CLAUDE_PROJECT_DIR}"], "timeout": 5 }] }
     ]
   }
 }
 ```
 
-Two hooks, two jobs:
-
 | Hook | Fires | Job |
 |---|---|---|
-| `SessionStart` | once per session | the **everyday** value — your agent starts knowing what the team is reshaping |
-| `PreToolUse` | before every edit | the **catch** — warns when this specific edit depends on something in flight |
+| `SessionStart` | once per session | the agent starts knowing what the other agents (or teammates) are changing |
+| `PreToolUse` | before every edit | checks this edit against everyone else's work in flight |
 
-The briefing matters more than it looks. Catches are occasional, and a tool that
-only pays off occasionally gets uninstalled before it ever does
-(`ROADMAP.md` R4). The briefing makes Ahead useful on days when nothing
-collides, so it is still installed on the day something does.
+Each hook finds its mirror from the session's own directory first, then from
+`${CLAUDE_PROJECT_DIR}`, so it works in `claude -w` worktree sessions.
 
-Requires the connector daemon running for that repo — it is what writes the
-local mirror the hook reads.
+## What the pre-edit hook checks
 
-**Uninstall is deleting that block.** Documented as prominently as install, per
-`ROADMAP.md` R3: a tool you cannot remove in one step is a tool people avoid
-installing.
+**1. Another agent in this file (agent mode, `ahead up`).**
+[`overlap.js`](overlap.js) works out which worktree the edit belongs to, turns an
+Edit's `old_string` into line numbers, maps them to the committed file through this
+tree's own pending changes, and compares with every other agent's hunks.
 
-## What it does
+| Situation | Response |
+|---|---|
+| Nobody else in the file | silent |
+| Another agent changed other lines of this file | a note for the agent with their diff, once per session per file |
+| This edit overlaps their lines, or a `Write` replaces a file they're changing | `permissionDecision: "ask"`: Claude Code asks the human; the agent gets their diff too |
 
-Before every `Edit`/`Write`, it asks: *is this code about to depend on something
-a teammate is changing on another branch?*
+`ahead up --guard warn` (or `AHEAD_GUARD=warn` in the hook's environment) turns the
+question into a note; `--guard off` disables this check.
 
-Almost always the answer is no and the hook is silent. When it is yes, it
-injects `additionalContext` — the symbol, the branch, the replacement to use
-instead, and the branch's intent.
+**2. A contract in flight (team mode).** Is this code about to depend on a symbol
+a teammate is changing on another branch? If so, the agent gets the symbol, the
+branch, the replacement to use instead, and the branch's intent:
 
 ```
 Ahead — contracts in flight on other branches that this edit depends on:
@@ -81,11 +72,13 @@ Write against the new shape rather than the one currently in this working tree.
 This is advisory: Ahead has read-only access and has changed nothing.
 ```
 
-## It never blocks
+## It never denies
 
-No `permissionDecision`, no exit 2, on any path. Ahead reports; the developer's
-own agent decides. Every failure mode — no connector, no mirror, corrupt mirror,
-malformed input, Node missing, a crash in the slow path — exits 0 silently.
+No `"deny"`, no exit 2, on any path. Contract warnings are advisory. The one
+escalation is `"ask"` on an overlapping edit, which hands the decision to a person,
+and it is never deduplicated: if the agent retries an edit you refused, you're asked
+again. Every failure mode (no connector, no mirror, corrupt mirror, malformed input,
+Node missing, a crash in the slow path) exits 0 silently.
 
 A coordination tool that can stop you editing your own file gets uninstalled the
 first time it is wrong, and it would break the read-only boundary that makes it
@@ -106,11 +99,12 @@ matching is. So:
 
 | Stage | What | Cost | How often |
 |---|---|---|---|
-| 1 | `pre-edit.sh` greps `symbols.txt`, exits | ~18 ms end to end | almost every edit |
+| 1 | `pre-edit.sh` greps `files.txt` and `symbols.txt`, exits | ~18 ms end to end | almost every edit |
 | 2 | `pre-edit.js` ranks and explains | ~92 ms end to end | only when something matched |
 
-Stage 1 does not parse the JSON. The symbols would have to appear somewhere in
-the raw payload for any match to be possible, so grepping raw stdin is a sound
+Stage 1 does not parse the JSON. The symbols (or another agent's file path; the
+tool's `file_path` is absolute, so a repo-relative path appears inside it) would
+have to appear somewhere in the raw payload for any match to be possible, so grepping raw stdin is a sound
 conservative gate — and avoids a `jq` dependency and a class of quoting bugs.
 
 ## The gate must be a superset of the matcher
@@ -134,7 +128,7 @@ modules. `mentions()`'s owner+member path now requires both halves to be
 non-generic, which is what makes the superset property provable: either half
 alone opens the gate.
 
-`test-e2e.js` asserts it as a property over sample symbol/code pairs.
+`test/e2e.js` asserts it as a property over sample symbol/code pairs.
 
 **Asymmetry to keep in mind when changing either function:** a gate false
 positive costs one wasted 92 ms slow path. A gate false negative costs a missed

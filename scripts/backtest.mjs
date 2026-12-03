@@ -10,7 +10,7 @@
 // current branch would report almost nothing while missing where the work
 // actually happens. `--all` walks every branch.
 //
-// ROADMAP.md Phase 0 and R4. The evaluation in scripts/extract-eval.mjs uses
+// docs/design/roadmap.md Phase 0 and R4. The evaluation in scripts/extract-eval.mjs uses
 // cases written to have known answers, which measures capability but not
 // behaviour in the wild: I knew what I was looking for in every one.
 //

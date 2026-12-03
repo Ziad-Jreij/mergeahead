@@ -10,7 +10,7 @@
 //                    incident we did not prevent - the entire value gone
 //   false alarms     contract changes reported on ordinary refactors fill the
 //                    registry with noise, and noise gets the hook uninstalled
-//                    (ROADMAP.md R3) regardless of how good the catches are
+//                    (docs/design/roadmap.md R3) regardless of how good the catches are
 //
 // So the EMPTY cases below matter as much as the positive ones. Most diffs on a
 // real team change nothing public; if the model cannot say "nothing here", the

@@ -83,7 +83,7 @@ def now():
 PY
 
 # A few more files so the dashboard shows one person holding several files at
-# once (the "many files, no conflict" scenario in SCENARIOS.md).
+# once (the "many files, no conflict" scenario in docs/design/scenarios.md).
 cat > src/api.py <<'PY'
 """HTTP surface."""
 

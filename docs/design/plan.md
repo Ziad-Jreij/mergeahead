@@ -1,7 +1,7 @@
-# PLAN.md — Ahead as the "tech lead in the loop"
+# plan.md — Ahead as the "tech lead in the loop"
 
 Status: **proposed direction, agreed 2026-10-05, not yet built.** This supersedes
-the product framing in `ROADMAP.md` §1 where they disagree; ROADMAP's risk
+the product framing in `roadmap.md` §1 where they disagree; ROADMAP's risk
 register, the read-only boundary, and the contract-guard work all carry over.
 
 Read this first when picking the project up in a new session.
@@ -40,7 +40,7 @@ pains follow:
 ## 3. The product: Plan → Scope → Guard → Receipt → Review
 
 Ahead supervises every coding agent (yours and your teammates') and **never
-writes code itself**. The read-only boundary in `CLAUDE.md` is unchanged.
+writes code itself**. The read-only boundary in `CLAUDE.md` (repo root) is unchanged.
 
 | Step | What happens | Pain | Reuses |
 |---|---|---|---|
@@ -98,10 +98,10 @@ Do not market "fewer hallucinations"; it is unmeasurable. Measure:
 
 ## 7. Housekeeping still to do
 
-- `CLAUDE.md` is stale: it frames the dashboard/conflicts as the product, says
+- `CLAUDE.md` (repo root) is stale: it frames the dashboard/conflicts as the product, says
   state is in-memory only (tasks/chat now persist via `server/store.js`), and
   says "Step 3 is still open" next to "BUILT". Update it once step 1 lands.
-- `ROADMAP.md` lists D1 (primary extraction language) as "Open, blocking" for
+- `roadmap.md` lists D1 (primary extraction language) as "Open, blocking" for
   Phase 1.1, yet 1.1 is marked done (extraction is model-based and
   language-agnostic today). Resolve or reword.
 - `README.md` still leads with the pre-push dashboard pitch.

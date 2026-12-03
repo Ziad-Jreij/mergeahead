@@ -331,7 +331,7 @@ async function main() {
   console.log("\n✓ all cases passed");
 }
 
-// Contract extraction (ROADMAP.md Phase 1.1) — the core of the coordination
+// Contract extraction (docs/design/roadmap.md Phase 1.1) — the core of the coordination
 // layer. Runs against a REAL git repo, because the input format is half the
 // problem: the branch diff must be measured from the merge-base (durable work,
 // not a working-tree edit that may be reverted) and must carry context lines
@@ -434,7 +434,7 @@ def authenticate(credentials):
   rmSync(repo, { recursive: true, force: true });
 }
 
-// The contract registry (ROADMAP.md Phase 1.2) — the piece the hook reads, and
+// The contract registry (docs/design/roadmap.md Phase 1.2) — the piece the hook reads, and
 // the asset worth owning. Two properties decide whether this survives real use,
 // and both are tested here rather than assumed:
 //
@@ -550,7 +550,7 @@ async function registryCase() {
   assert(summary(build(), { excludeDev: "bob" }).length === 2, "summary lists one row per symbol");
 }
 
-// The local state mirror (ROADMAP.md Phase 1.3) — what makes the pre-edit hook
+// The local state mirror (docs/design/roadmap.md Phase 1.3) — what makes the pre-edit hook
 // affordable. Measured on the dev machine:
 //
 //   node -e ''                      43 ms   <- startup alone
@@ -623,7 +623,7 @@ async function mirrorCase() {
   delete process.env.AHEAD_CACHE_DIR;
 }
 
-// The PreToolUse hook (ROADMAP.md Phase 1.4) — driven exactly as Claude Code
+// The PreToolUse hook (docs/design/roadmap.md Phase 1.4) — driven exactly as Claude Code
 // drives it: the documented JSON on stdin, JSON on stdout, advisory only.
 //
 // The property that matters most is the LAST one asserted here. The gate must be
@@ -781,14 +781,14 @@ async function modelShapeCase() {
 }
 
 // Extraction hygiene — both rules came from backtesting real commit history
-// rather than from reasoning, and both are noise controls (ROADMAP.md R3).
+// rather than from reasoning, and both are noise controls (docs/design/roadmap.md R3).
 async function extractionHygieneCase() {
   const { isExtractable, dedupe } = await import("../server/contracts.js");
 
   // A markdown heading was reported as a breaking `behaviour_changed` contract
   // change. Prose has no callers. Filtering also cut the calls on a 10-commit
   // backtest by a third, so this is a cost control as much as a noise one.
-  for (const f of ["ROADMAP.md", "docs/guide.rst", "LICENSE", "notes.txt", "logo.png", "package-lock.json"]) {
+  for (const f of ["docs/design/roadmap.md", "docs/guide.rst", "LICENSE", "notes.txt", "logo.png", "package-lock.json"]) {
     assert(!isExtractable(f), `${f} defines no contract and is never extracted`);
   }
 
@@ -813,7 +813,7 @@ async function extractionHygieneCase() {
   );
 }
 
-// Landed work must stop warning people (ROADMAP.md R5, the other direction).
+// Landed work must stop warning people (docs/design/roadmap.md R5, the other direction).
 //
 // Found end to end against two real clones: alice merged alice/sso into main and
 // pushed, her connector then reported for `main`, and the registry entry keyed
@@ -873,7 +873,7 @@ async function mergedBranchCase() {
   rmSync(repo, { recursive: true, force: true });
 }
 
-// The SessionStart briefing (ROADMAP.md Phase 1.5).
+// The SessionStart briefing (docs/design/roadmap.md Phase 1.5).
 //
 // This is the everyday half of the product. The pre-edit hook is the catch, but
 // catches are occasional, and a tool that only pays off occasionally gets
@@ -947,7 +947,7 @@ async function sessionStartCase() {
   rmSync(cache, { recursive: true, force: true });
 }
 
-// The prevented-break log (ROADMAP.md Phase 1.6, R2) - the evidence that a
+// The prevented-break log (docs/design/roadmap.md Phase 1.6, R2) - the evidence that a
 // warning changed what got written. Driven through the real hooks, then judged
 // against files on disk exactly as `npm run prevented` does.
 //

@@ -1,0 +1,22 @@
+name: Feature request
+description: An idea for Ahead
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the situation you were in, e.g. how many agents, what they were doing, and what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Ahead to do?
+  - type: checkboxes
+    id: boundary
+    attributes:
+      label: Read-only boundary
+      options:
+        - label: This keeps Ahead read-only. It reports or asks, and never edits code or drives an agent (see CONTRIBUTING.md).
+          required: true

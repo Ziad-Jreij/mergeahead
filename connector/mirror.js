@@ -1,4 +1,4 @@
-// The local state mirror (ROADMAP.md Phase 1.3).
+// The local state mirror (docs/design/roadmap.md Phase 1.3).
 //
 // The connector daemon already holds the team picture — it receives a snapshot
 // on every change. This writes that picture somewhere a hook can read it
@@ -61,7 +61,7 @@ export function project(snapshot, { me } = {}) {
   // Agent mode: which files every OTHER worktree is changing right now, so the
   // pre-edit hook can say "another agent is in this file" without a network
   // call. Team mode leaves this empty on purpose - between people on separate
-  // branches, file overlap is the noisy signal ROADMAP.md moved away from.
+  // branches, file overlap is the noisy signal docs/design/roadmap.md moved away from.
   const mode = snapshot.mode === "agents" ? "agents" : "team";
   const devs = snapshot.devs || [];
   const worktrees = Object.fromEntries(

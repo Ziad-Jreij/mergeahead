@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ahead — PreToolUse gate (ROADMAP.md Phase 1.4)
+# Ahead — PreToolUse gate (docs/design/roadmap.md Phase 1.4)
 #
 # Runs before EVERY Edit/Write. Its job is to decide, as cheaply as possible,
 # that there is nothing to say — which is the answer almost every time.

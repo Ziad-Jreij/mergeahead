@@ -5,8 +5,8 @@
 //
 // Reads the local prevented-break log (connector/eventlog.js) and checks each
 // warning against the file as it is on disk now. Costs nothing — no network, no
-// API. This is the evidence for ROADMAP.md R2, and most of what the colleague
-// test in DEPLOY.md §11 asks you to record.
+// API. This is the evidence for docs/design/roadmap.md R2, and most of what the colleague
+// test in docs/team-mode.md §11 asks you to record.
 
 import { read, outcomes, logPath } from "../connector/eventlog.js";
 

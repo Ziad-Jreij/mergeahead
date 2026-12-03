@@ -29,7 +29,7 @@
       "name": "Ahead: e2e test",
       "type": "node",
       "request": "launch",
-      "program": "${workspaceFolder}/test-e2e.js",
+      "program": "${workspaceFolder}/test/e2e.js",
       "console": "integratedTerminal"
     }
   ],
