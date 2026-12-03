@@ -76,6 +76,14 @@ Write against the new shape rather than the one currently in this working tree.
 This is advisory: Merge Ahead has read-only access and has changed nothing.
 ```
 
+**3. Code another agent is changing in a different file (agent mode).** The same idea
+as the contract guard, for uncommitted work. [`server/symbols.js`](../server/symbols.js)
+reads each other agent's diff for definitions it removed, renamed or re-signed; the
+names go into the gate's `symbols.txt`, and [`crossfile.js`](crossfile.js) reports any
+that the edit uses in a different file, with the definition before and after. A note,
+once per session per change, never a question: git would merge both files, and only
+the agent can tell whether the call it is writing matches the version that will land.
+
 ## It never denies
 
 No `"deny"`, no exit 2, on any path. Contract warnings are advisory. The one

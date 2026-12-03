@@ -139,6 +139,24 @@ async function bitsCase() {
   assert(lines.length === 1 && parsed?.agent === "cursor" && parsed.input.tool_input.file_path === "/x/a.py" && parsed.pwd.includes('"with"'), "debug capture writes exactly one valid JSON line, even for pretty-printed input in a quoted folder");
 }
 
+async function crossFileCase() {
+  const { findUses, renderUses } = await import("../hooks/crossfile.js");
+  const { renderPreEdit } = await import("../hooks/agents.js");
+  const sig = { name: "login", file: "src/auth.py", kind: "signature", before: "def login(email, password):", after: "def login(token):", username: "sso", branch: "worktree-sso" };
+  const state = { mode: "agents", me: "ratelimit", worktrees: { ratelimit: "/w/ratelimit", sso: "/w/sso" }, symbols: [sig] };
+  const edit = (file, text) => [{ tool_input: { file_path: file } }, text];
+  assert(findUses(state, ...edit("/w/ratelimit/src/api.py", "user = login(email, password)")).length === 1, "a call in another file to a function another agent re-signed is found");
+  assert(findUses(state, ...edit("/w/ratelimit/src/auth.py", "user = login(email, password)")).length === 0, "the same file is left to the overlap guard");
+  assert(findUses(state, ...edit("/w/sso/src/api.py", "user = login(token)")).length === 0, "an agent is never warned about its own change");
+  assert(findUses({ ...state, mode: "team" }, ...edit("/w/ratelimit/src/api.py", "login(x)")).length === 0, "team mode keeps its own contract guard");
+  assert(findUses(state, ...edit("/w/ratelimit/src/api.py", "login_attempts += 1")).length === 0, "a longer identifier is not a use");
+  const text = renderUses([sig]);
+  assert(/def login\(email, password\)/.test(text) && /def login\(token\)/.test(text) && /sso/.test(text), "the note shows the signature before and after, and who changed it");
+  for (const agent of ["claude", "cursor"]) {
+    assert(!/"ask"|permissionDecision|deny/.test(renderPreEdit(agent, { context: text })), `${agent}: a cross-file use is a note, never a question`);
+  }
+}
+
 async function mirrorCase() {
   process.env.AHEAD_CACHE_DIR = join(TMP, "cache");
   const { write, read, mirrorDir } = await import("../connector/mirror.js");
@@ -162,6 +180,7 @@ async function main() {
     await adapterCase();
     await initCase();
     await bitsCase();
+    await crossFileCase();
     await mirrorCase();
     console.log(`\n✓ agents: ${passed} checks passed`);
     rmSync(TMP, { recursive: true, force: true });

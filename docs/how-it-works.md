@@ -96,7 +96,7 @@ Every connector writes what its worktree needs to know into
 |---|---|---|
 | `files.txt` | paths other agents are changing | the pre-edit shell gate |
 | `symbols.txt` | contract symbols in flight (team mode) | the pre-edit shell gate |
-| `state.json` | everything else: who, which lines, diff excerpts, and the connector's pid | the slow path, the briefing |
+| `state.json` | everything else: who, which lines, diff excerpts, the definitions other agents are re-signing (`symbols`), and the connector's pid | the slow path, the briefing |
 | `root` | the worktree this mirror belongs to | the gate, for hooks not run inside it (Cursor) |
 | `seen.json`, `events.jsonl` | which notes were already given; a local log | the hooks |
 
@@ -119,6 +119,9 @@ which is nearly always. Only on a match does it start Node (`pre-edit.js`):
   `permissionDecision: "ask"` plus the context. Never deduplicated, so a refused
   edit that is retried asks again.
 - Contract hits (team mode) are added as advisory context.
+- A use of a function or class that another agent is removing, renaming or re-signing
+  in a different file (agent mode; [`server/symbols.js`](../server/symbols.js) reads it
+  from their diff) is a note with the definition before and after, once per session.
 
 **`hooks/session-start.sh`** injects a briefing of what the other agents are changing.
 

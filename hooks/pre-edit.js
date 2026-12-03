@@ -21,6 +21,7 @@
 
 import { read, mirrorDir } from "../connector/mirror.js";
 import { findOverlap, renderOverlap } from "./overlap.js";
+import { findUses, renderUses } from "./crossfile.js";
 import { readFileSync, writeFileSync, renameSync } from "fs";
 import { join } from "path";
 import { fromEntries, match } from "../server/registry.js";
@@ -183,6 +184,24 @@ async function main() {
         file: overlap.file,
         hard: overlap.hard,
         with: overlap.others.map((o) => o.username),
+      });
+    }
+  }
+
+  // 3. Code another agent is changing in a different file (agent mode): a
+  // call to login(email, password) while they make it login(token). A note,
+  // once per session per change; never a question.
+  const uses = mode === "off" ? [] : findUses(state, payload, text);
+  if (uses.length) {
+    const key = `xref|${payload.session_id || ""}|${uses.map((u) => `${u.username}:${u.file}:${u.name}`).sort().join(",")}`;
+    if (!seenBefore(repo, key)) {
+      sections.push(renderUses(uses));
+      append(repo, {
+        type: "xref",
+        me: state.me || null,
+        tool: toolName,
+        file: String(input.file_path || ""),
+        uses: uses.map((u) => ({ name: u.name, file: u.file, kind: u.kind, username: u.username })),
       });
     }
   }

@@ -360,6 +360,16 @@ async function aheadUpCase() {
     const cBrief = cursor("session-start.sh", { hook_event_name: "sessionStart", conversation_id: "c6", workspace_roots: [search] });
     assert(cBrief?.additional_context?.includes("`billing`"), "Cursor: a new session starts knowing what billing is changing");
 
+    // Cross-file: billing re-signed login() in auth.py (strict=False); search
+    // writes a new file that calls it. Git would merge both; the agent is told.
+    const xref = hook("pre-edit.sh", { session_id: "x1", cwd: search, hook_event_name: "PreToolUse", tool_name: "Write",
+      tool_input: { file_path: join(search, "src/checkout.py"), content: "from .auth import login\n\nuser = login(name, pw)\n" } });
+    assert(xref && !xref.permissionDecision && /changed its signature/.test(xref.additionalContext) && /strict=False/.test(xref.additionalContext),
+      "a call in another file to a function another agent re-signed gets a note with the new signature");
+    assert(hook("pre-edit.sh", { session_id: "x1", cwd: search, hook_event_name: "PreToolUse", tool_name: "Write",
+      tool_input: { file_path: join(search, "src/checkout.py"), content: "user = login(a, b)\n" } }) === null, "the same cross-file note is not repeated in one session");
+    assert(/login/.test(hook("session-start.sh", { hook_event_name: "SessionStart", cwd: search })?.additionalContext || ""), "the session briefing names the re-signed function");
+
     // One MCP server for several agents (Cursor starts it once, in the main
     // checkout): an absolute path tells it which agent is asking.
     const mcp = spawn(process.execPath, [join(ROOT, "bin/ahead.js"), "mcp", "--cwd", repo], { env: { ...env, PORT: "4107" }, stdio: ["pipe", "pipe", "ignore"] });

@@ -30,6 +30,9 @@ the two edits would conflict, it asks you first.
 - **A check before every edit.** If another agent has changed the same file, your agent
   receives their diff. If the edit would conflict with their lines, your editor asks
   you before it goes ahead.
+- **Breaks git cannot see.** When an agent writes a call to a function that another
+  agent is renaming or re-signing in a different file, it is shown the new signature.
+  Git would merge both files without a conflict; the code would fail when it runs.
 - **A briefing at the start of each session.** A new agent starts out knowing what the
   others are working on.
 - **A live dashboard.** Every agent, every file in progress, the exact lines each one
@@ -112,6 +115,17 @@ Merge Ahead: another agent is working in `src/auth.py` right now.
 ```
 ````
 
+**When `ratelimit` edits the call to `login()` in `api.py`, a different file,** it learns
+that `sso` is changing that function:
+
+```
+Merge Ahead: this edit uses code that another agent is changing in a different file.
+
+- `login` in `src/auth.py`: agent `sso` (branch `worktree-sso`) changed its signature, not committed yet.
+    before: def login(email: str, password: str) -> User | None:
+    after:  def login(token: str) -> User | None:
+```
+
 Click a file on the dashboard to compare every agent's changes to it:
 
 ![Both agents' changes to src/auth.py, with line numbers](docs/images/diff.png)
@@ -191,9 +205,13 @@ The threat model and how to report a vulnerability are in [SECURITY.md](SECURITY
 
 **Git already reports conflicts. Why use this?**
 Git reports them at merge time, after both agents have finished and spent their tokens.
-Merge Ahead tells the agent while it can still choose a different approach. Often the
-problem is not even a textual conflict, just two agents rewriting the same function in
-incompatible ways.
+Merge Ahead tells the agent while it can still choose a different approach. It also
+catches what git never reports: one agent changing a function's signature while another
+writes a call to it in a different file. Both files merge cleanly and the code breaks.
+
+**Do my agents have to cooperate?**
+No. Merge Ahead reads each worktree's real changes. Agents don't declare their plans or
+take locks, so an agent that forgets a step is still covered.
 
 **Will it slow my agents down?**
 No. The check before each edit reads a small local file and takes a few milliseconds.

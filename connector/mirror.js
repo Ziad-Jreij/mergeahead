@@ -33,6 +33,7 @@ import { createHash } from "crypto";
 import { homedir } from "os";
 import { join, resolve } from "path";
 import { gateTerms } from "../server/registry.js";
+import { changedSymbols } from "../server/symbols.js";
 
 // Same computation must be reproducible by the hook, which knows only its cwd.
 export function mirrorDir(repoPath) {
@@ -88,6 +89,20 @@ export function project(snapshot, { me } = {}) {
           )
       : [];
 
+  // Agent mode: functions and classes the OTHER agents are removing, renaming
+  // or re-signing right now, for the cross-file warning (server/symbols.js).
+  // From the full diff, not the excerpt, so a long change still counts.
+  const symbols =
+    mode === "agents"
+      ? devs
+          .filter((d) => d.online !== false && d.username !== me)
+          .flatMap((d) =>
+            (d.changes || []).flatMap((c) =>
+              changedSymbols(c.file, c.patch).map((s) => ({ ...s, username: d.username, branch: d.branch || null }))
+            )
+          )
+      : [];
+
   return {
     repoId: snapshot.repoId,
     me: me || null,
@@ -99,6 +114,7 @@ export function project(snapshot, { me } = {}) {
     contracts,
     worktrees,
     files,
+    symbols,
     briefing: snapshot.briefing || null,
   };
 }
@@ -117,8 +133,13 @@ export function write(repoPath, snapshot, { me } = {}) {
   // Terms come from registry.gateTerms() rather than being built here, because
   // when this module built them itself the gate drifted stricter than the
   // matcher and silently swallowed real hits.
+  // Plus the names other agents are re-signing (agent mode), so an edit that
+  // uses one of them starts the slow path.
   const symbols = [
-    ...new Set(projected.contracts.flatMap((c) => gateTerms(c.symbol))),
+    ...new Set([
+      ...projected.contracts.flatMap((c) => gateTerms(c.symbol)),
+      ...(projected.symbols || []).map((s) => s.name),
+    ]),
   ].filter(Boolean);
   writeAtomic(join(dir, "symbols.txt"), symbols.length ? symbols.join("\n") + "\n" : "");
 

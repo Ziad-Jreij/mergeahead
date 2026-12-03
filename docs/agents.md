@@ -22,10 +22,12 @@ ahead init --project       # or only this repository (.claude/settings.local.jso
 claude mcp add --scope user merge-ahead -- ahead mcp     # the MCP tools (optional)
 ```
 
-- **PreToolUse** on Edit, Write, MultiEdit and NotebookEdit: same file elsewhere → a
-  note with the other agent's diff, once per session; overlapping lines →
-  `permissionDecision: "ask"`, every time.
-- **SessionStart**: what the other agents are changing.
+- **PreToolUse** on Edit, Write, MultiEdit and NotebookEdit. Same file, other lines: a
+  note with the other agent's diff, once per session. Overlapping lines:
+  `permissionDecision: "ask"`, every time. A call in another file to a function another
+  agent is re-signing: a note with the signature before and after.
+- **SessionStart**: what the other agents are changing, including any functions whose
+  signature they changed.
 
 Undo: `ahead init --remove`.
 

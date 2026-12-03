@@ -316,9 +316,27 @@ async function delayedPushCase() {
   }
 }
 
+async function symbolsCase() {
+  const { changedSymbols, mentions } = await import("../server/symbols.js");
+  const one = (file, patch) => changedSymbols(file, patch).map((s) => `${s.kind}:${s.name}`).join(",");
+  assert(one("a.py", "@@ -1 +1 @@\n-def login(email, password):\n+def login(token):") === "signature:login", "Python: a changed signature is reported");
+  assert(one("a.py", "@@ -1 +1 @@\n-def login(email, password):\n+def sign_in(email, password):") === "renamed:login", "a definition replaced by another in the same place is a rename");
+  assert(one("a.py", "@@ -3,2 +2,0 @@\n-def legacy_login(user):\n-    return None") === "removed:legacy_login", "a deleted function is reported as removed");
+  assert(one("a.py", "@@ -0,0 +1,2 @@\n+def brand_new(x):\n+    return x") === "", "a new function breaks nobody and is not reported");
+  assert(one("a.py", "@@ -1 +0,0 @@\n-def helper_fn(x):\n@@ -9,0 +9 @@\n+def helper_fn(x):") === "", "a function moved without changes is not reported");
+  assert(one("a.py", "@@ -1 +1 @@\n-def get(self, k):\n+def get(self, k, default):") === "", "too-common names (get, run, main...) are not reported");
+  assert(one("a.js", "@@ -1 +1 @@\n-export async function fetchUser(id) {\n+export async function fetchUser(id, opts) {") === "signature:fetchUser", "JavaScript functions");
+  assert(one("a.ts", "@@ -1 +1 @@\n-export const priceOf = (item: Item) => {\n+export const priceOf = (item: Item, currency: string) => {") === "signature:priceOf", "TypeScript arrow functions");
+  assert(one("a.go", "@@ -1 +1 @@\n-func (s *Store) FindUser(id int) (*User, error) {\n+func (s *Store) FindUser(ctx context.Context, id int) (*User, error) {") === "signature:FindUser", "Go methods");
+  assert(one("a.rs", "@@ -1 +1 @@\n-pub fn parse_order(s: &str) -> Order {\n+pub fn parse_order(s: &str) -> Result<Order> {") === "signature:parse_order", "Rust functions");
+  assert(mentions("u = auth.login(token)", "login") && mentions("from .auth import login", "login") && !mentions("login_attempts = 0", "login") && !mentions("relogin()", "login"),
+    "a name counts only as a whole identifier");
+}
+
 async function main() {
   try {
     await gitCollisionCase();
+    await symbolsCase();
     await hookMappingCase();
     await pathsCase();
     await serverRobustnessCase();

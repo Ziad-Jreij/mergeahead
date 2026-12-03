@@ -54,6 +54,7 @@ server/
   access.js             who may connect: loopback Host, same-origin (pure)
   conflicts.js          overlap heuristic (pure) + optional semantic layer (Claude API)
   hunks.js              line-range helpers: committed-file coordinates (pure)
+  symbols.js            definitions a diff removes, renames or re-signs (pure)
   advisor.js            conflict -> task with a paste-ready prompt; advisories (read-only)
   contracts.js          branch diff -> contract changes (read-only)
   registry.js           contracts in flight, gate terms for the hook (pure)
@@ -73,6 +74,7 @@ hooks/
   pre-edit.sh / .js     PreToolUse: shell gate, Node slow path
   overlap.js            agent-mode guard logic (pure apart from reading the edited file)
   session-start.sh/.js  SessionStart briefing
+  crossfile.js          agent mode: an edit using code another agent re-signs elsewhere
   agents.js             per-agent input/output adapters (Claude Code, Cursor; pure)
   cursor/               Cursor wrappers: set AHEAD_AGENT=cursor, call the shared scripts
 dashboard/index.html    single-file UI, no build step
@@ -138,7 +140,7 @@ current model IDs and API usage against Anthropic's docs before changing these.
 
 - ESM, Node 20+, two-space indent. No TypeScript, no bundler, no build step.
 - Pure modules stay pure (`gitDiff`, `privacy`, `worktrees`, `conflicts`' heuristic,
-  `hunks`, `access`, `registry`, `overlap`, `hooks/agents`, `bin/setup`). Side effects
+  `hunks`, `symbols`, `access`, `registry`, `overlap`, `crossfile`, `hooks/agents`, `bin/setup`). Side effects
   live in the `index.js` files and `bin/ahead.js`.
 - A new agent is an adapter, not a fork: see "Adding an agent" in `docs/agents.md`.
 - The pre-edit hook's common path must stay in shell and exit in a few milliseconds.

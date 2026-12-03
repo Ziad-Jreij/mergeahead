@@ -59,6 +59,13 @@ Merge Ahead: other coding agents are working in this repository right now, each 
 - `discounts` (branch `worktree-discounts`): `src/api.py`, `src/checkout.py`, `src/discounts.py`
 - `sso` (branch `worktree-sso`): `src/auth.py`, `src/sso.py`
 
+They are changing code other files may depend on:
+
+- `total` in `src/checkout.py` (discounts): now `def total(cart: Cart, code: str | None = None) -> float:`
+- `login` in `src/auth.py` (sso): now `def login(token: str) -> User | None:`
+
+When your code calls any of these, write against their new version or tell the user. Git would merge both files cleanly and the code would break at run time.
+
 Avoid rewriting code in those files unless your task needs it; if it does, tell the user first, because both changes will have to be merged. Merge Ahead will flag any edit that overlaps their lines. Merge Ahead is read-only and has changed nothing.
 ```
 
@@ -135,7 +142,32 @@ and decides what conflicts with the rules git itself uses when merging. `ratelim
 already added lines above `post_login()`, which would otherwise make the `api.py` edit
 in step 3 look adjacent to `discounts`' change.
 
-## 5. An agent can check its plan up front
+## 5. A different file: what git cannot see
+
+`api.py` calls `login(request.json["email"], request.json["password"])`. When
+`ratelimit` edits that call to wrap it in its throttling, the file it touches is not
+the one `sso` is changing, so there is nothing for git to conflict on. Both changes
+would merge cleanly, and `api.py` would then call `login()` with arguments it no longer
+takes. The hook spots the name in the edit and tells the agent, once per session:
+
+```
+Merge Ahead: this edit uses code that another agent is changing in a different file.
+
+- `login` in `src/auth.py`: agent `sso` (branch `worktree-sso`) changed its signature, not committed yet.
+    before: def login(email: str, password: str) -> User | None:
+    after:  def login(token: str) -> User | None:
+
+Git will merge both files without a conflict, so a mismatch would only show when the code runs. Write against the version that will be merged, or ask the user which change should win.
+Merge Ahead is read-only and has changed nothing.
+```
+
+This works from the diffs alone ([`server/symbols.js`](../server/symbols.js)): a
+definition another agent removed, renamed or re-signed, matched by name in the code
+being written. It reads common definition syntax in Python, JavaScript, TypeScript, Go,
+Rust, Ruby, Java, Kotlin and C#, skips names too common to mean anything (`get`, `run`,
+`main`), and only ever adds a note, never a question.
+
+## 6. An agent can check its plan up front
 
 With the MCP server registered (`claude mcp add --scope user merge-ahead -- ahead mcp`),
 an agent can ask about every file it intends to touch before it starts. This is
@@ -159,7 +191,7 @@ an agent can ask about every file it intends to touch before it starts. This is
 }
 ```
 
-## 6. The diff view
+## 7. The diff view
 
 Click a file on the dashboard to compare every agent's changes to it, with line numbers:
 
