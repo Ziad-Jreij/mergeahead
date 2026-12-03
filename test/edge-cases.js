@@ -338,14 +338,54 @@ async function symbolsCase() {
     "crossFile finds new code in another agent's file that uses a re-signed function (and not code that was only removed)");
   assert(crossFile([sso, { username: "x", changes: [{ file: "src/auth.py", patch: "@@ -1 +1 @@\n+login(t)" }] }]).uses.length === 0, "a use in the same file is left to the overlap guard");
   assert(crossFile([sso]).uses.length === 0 && crossFile([sso]).symbols.length === 1, "an agent's own change is never a cross-file use");
+  // Shapes a review found missing.
+  assert(one("a.ts", "@@ -3 +3 @@\n-  async loginUser(email: string, pw: string) {\n+  async loginUser(token: string) {") === "signature:loginUser", "TypeScript class methods");
+  assert(one("a.py", "@@ -9 +9 @@ def login(\n-    password: str,\n+    token: str,") === "signature:login", "a parameter changed on a later line of a multi-line signature (named by the hunk header)");
+  assert(one("a.ts", "@@ -2 +2 @@ export const verifyToken = async (\n-  token: string,\n+  token: string, aud: string,") === "signature:verifyToken", "a multi-line arrow function's parameters");
+  assert(one("a.py", "@@ -4 +4 @@ class Session:\n-    user: User\n+    user_id: str") === "renamed:user", "a dataclass field renamed");
+  assert(one("a.ts", "@@ -3 +2,0 @@ export interface Session {\n-  user: User;") === "removed:user", "an interface property removed");
+  assert(one("a.py", "@@ -12 +12 @@ def login(email):\n-    user = users.find(email)\n+    user = users.find_by_email(email)") === "", "an edit in a function's body is not a signature change");
+  assert(one("a.js", "@@ -3 +3 @@\n-  doThing(a, {\n+  doThing(a, b, {") === "" && one("a.js", "@@ -3 +3 @@\n-  if (x) {\n+  if (y) {") === "", "calls and control flow are not definitions");
+  const { usesSymbol } = await import("../server/symbols.js");
+  assert(!usesSymbol("# retry login later", { name: "login" }) && !usesSymbol('return {"error": "invalid login"}', { name: "login" }) && usesSymbol('u = login(e, p)  # done', { name: "login" }),
+    "a name in a comment or a string is not a use; a call is");
+  assert(usesSymbol("print(session.user.email)", { name: "user", field: true }) && !usesSymbol("user = get_user()", { name: "user", field: true }), "a field is used as an attribute, not as a bare word");
+  const landedDev = { username: "search", changes: [{ file: "src/api.py", patch: "@@ -9 +9 @@\n+    user = login(e, p)" }],
+    upstream: { commits: 1, changes: [{ file: "src/auth.py", patch: "@@ -7 +7 @@\n-def login(email, password):\n+def login(token):" }] } };
+  const landedUses = crossFile([landedDev]).uses;
+  assert(landedUses.length === 1 && landedUses[0].landed && landedUses[0].owner === "main", "new code calling a function that changed on the main branch since the branch started is reported");
+  const { mainMoved } = await import("../server/conflicts.js");
+  const bin = mainMoved([{ username: "a", changes: [{ file: "logo.png", hunks: [], binary: true }], upstream: { commits: 1, changes: [{ file: "logo.png", hunks: [], binary: true }] } }]);
+  assert(bin[0]?.level === "hard" && bin[0].binary === true, "a binary file that changed on main keeps its binary flag");
   assert(mentions("u = auth.login(token)", "login") && mentions("from .auth import login", "login") && !mentions("login_attempts = 0", "login") && !mentions("relogin()", "login"),
     "a name counts only as a whole identifier");
+}
+
+async function squashCase() {
+  // A squash merge does not move the branch point: the agent's work must still
+  // count as landed, not as in progress conflicting with its own copy on main.
+  const { getPendingChanges, getUpstreamChanges } = await import("../connector/gitDiff.js");
+  const repo = join(TMP, "squash");
+  gitRepo(repo);
+  writeFileSync(join(repo, "a.py"), "def f():\n    return 1\n");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "init");
+  const wt = join(TMP, "squash-agent");
+  git(repo, "worktree", "add", "-q", wt, "-b", "agent");
+  writeFileSync(join(wt, "a.py"), "def f():\n    return 2\n");
+  git(wt, "commit", "-qam", "agent change");
+  assert((await getPendingChanges(wt, { baseWorktree: repo })).length === 1, "before the merge, the agent's committed change is in progress");
+  git(repo, "merge", "-q", "--squash", "agent");
+  git(repo, "commit", "-qm", "squashed");
+  const after = await getPendingChanges(wt, { baseWorktree: repo });
+  const up = await getUpstreamChanges(wt, repo);
+  assert(after.length === 0 && up === null, "after a squash merge the agent's work counts as landed, and main has not moved under it");
 }
 
 async function main() {
   try {
     await gitCollisionCase();
     await symbolsCase();
+    await squashCase();
     await hookMappingCase();
     await pathsCase();
     await serverRobustnessCase();

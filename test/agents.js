@@ -165,6 +165,28 @@ async function crossFileCase() {
   }
 }
 
+async function driftCase() {
+  const { findDrift, renderDrift } = await import("../hooks/drift.js");
+  const lines = Array.from({ length: 20 }, (_, i) => `l${i + 1}`).join("\n");
+  const state = { mode: "agents", me: "rate", worktrees: { rate: "/w/rate" }, files: [],
+    drift: [{ file: "src/fresh.py", level: "untouched", hunks: [{ start: 1, end: 1, oldStart: 1, oldCount: 1, newCount: 1 }], commits: 1 },
+            { file: "logo.png", level: "untouched", hunks: [], binary: true, commits: 1 }] };
+  const first = findDrift(state, { tool_name: "Edit", tool_input: { file_path: "/w/rate/src/fresh.py", old_string: "l1" } }, { read: () => lines });
+  assert(first?.hard === true && /main branch changed src\/fresh\.py/.test(renderDrift(first).reason), "the FIRST edit to a file that changed on main is caught, before this branch has touched it");
+  const binary = findDrift(state, { tool_name: "Write", tool_input: { file_path: "/w/rate/logo.png", content: "x" } }, { read: () => "x" });
+  assert(binary?.hard === true, "replacing a binary file that changed on main asks");
+
+  process.env.AHEAD_CACHE_DIR = join(TMP, "cache-drift");
+  const { project } = await import("../connector/mirror.js");
+  const snap = { repoId: "r", mode: "agents", drift: [], devs: [
+    { username: "rate", worktree: "/w/rate", changes: [], upstream: { commits: 1, changes: [
+      { file: "src/auth.py", hunks: [{ start: 7, end: 7 }], patch: "@@ -7 +7 @@\n-def login(email, password):\n+def login(token):" }] } },
+  ] };
+  const p = project(snap, { me: "rate" });
+  assert(p.drift.some((d) => d.file === "src/auth.py" && d.level === "untouched"), "the hook data lists every file that moved on main, not only ones this branch changed");
+  assert(p.symbols.some((s) => s.name === "login" && s.landed), "the hook data lists definitions that changed on main since this branch started");
+}
+
 async function mirrorCase() {
   process.env.AHEAD_CACHE_DIR = join(TMP, "cache");
   const { write, read, mirrorDir } = await import("../connector/mirror.js");
@@ -189,6 +211,7 @@ async function main() {
     await initCase();
     await bitsCase();
     await crossFileCase();
+    await driftCase();
     await mirrorCase();
     console.log(`\n✓ agents: ${passed} checks passed`);
     rmSync(TMP, { recursive: true, force: true });

@@ -170,10 +170,10 @@ worktree is answered for that worktree's agent. Tools:
 
 | Tool | Returns |
 |---|---|
-| `check_files(files[])` | for each file: `clear`, or who else is in it, at which lines, with a diff excerpt |
+| `check_files(files[])` | for each file: `in use` (who else is in it, at which lines, with a diff excerpt), `check` (`changedOnMain`, or `usesChangedCode`: a function or field it uses that someone is changing), or `clear` |
 | `whos_editing(file)` | everyone with changes in progress in one file |
 | `get_teammate_changes()` | every other participant's pending files |
-| `current_conflicts()` | all detected overlaps, and the ones involving you |
+| `current_conflicts()` | all detected overlaps and the ones involving you, plus cross-file uses (`crossFile`) and agents behind the main branch (`behindMain`) |
 | `my_open_tasks()` | advisor tasks for you, with paste-ready prompts |
 | `claim_my_task(taskId)` | the same as clicking Claim on the dashboard |
 

@@ -35,7 +35,9 @@ import { z } from "zod";
 import { detectIdentity, canonicalPath } from "./worktrees.js";
 import { ownerOf } from "../hooks/overlap.js";
 import { relative, isAbsolute, sep } from "path";
-import { existsSync } from "fs";
+import { existsSync, readFileSync } from "fs";
+import { join } from "path";
+import { changedSymbols, usesSymbol, symbolLabel } from "../server/symbols.js";
 
 // --cwd <dir>: where the agent's project is, for editors that start MCP servers
 // somewhere else (Cursor: `--cwd ${workspaceFolder}`). An editor that does not
@@ -208,7 +210,7 @@ server.registerTool(
   {
     title: "Check files before editing",
     description:
-      "Before you start a change, pass every file you plan to edit or create. For each one, returns which other agents or teammates have work in progress changes in it right now, at which lines, and a short excerpt of their diff. 'clear' means nobody else is in that file. Use this when planning a multi-file change so you can avoid, or deliberately coordinate with, work already in progress.",
+      "Before you start a change, pass every file you plan to edit or create. For each one, returns a status: 'in use' (another agent or teammate has work in progress in it, with their lines and a short excerpt of their diff), 'check' (it changed on the main branch since your branch started, or it uses a function or field someone is changing; details included), or 'clear'. Use this when planning a change so you can avoid, or deliberately coordinate with, work already in progress.",
     inputSchema: {
       files: z
         .array(z.string())
@@ -241,12 +243,35 @@ server.registerTool(
                 .join("\n")
             : null,
         }));
-      return { file, status: others.length ? "in use" : "clear", others };
+      // Agent mode: has this file changed on the main branch since this
+      // branch started, and does it already use code someone is changing?
+      const meDev = snapshot.devs.find((d) => d.username === me);
+      const landed = (meDev?.upstream?.changes || []).find((c) => c.file === file);
+      const changedOnMain = landed
+        ? { commits: meDev.upstream.commits || 0, lines: (landed.hunks || []).map(({ start, end }) => ({ start, end })) }
+        : null;
+      const definitions = [
+        ...(snapshot.symbols || []).filter((s) => s.username !== me),
+        ...(meDev?.upstream?.changes || []).flatMap((c) => changedSymbols(c.file, c.patch).map((s) => ({ ...s, username: "main", landed: true }))),
+      ].filter((s) => s.file !== file);
+      let content = null;
+      try {
+        content = readFileSync(join(meDev?.worktree || myRoot, file), "utf8");
+      } catch {}
+      const usesChangedCode = content
+        ? definitions.filter((s) => usesSymbol(content, s)).map((s) => ({
+            symbol: symbolLabel(s), file: s.file, changedBy: s.landed ? "the main branch" : s.username,
+            kind: s.kind, before: s.before, after: s.after,
+          }))
+        : [];
+      const status = others.length ? "in use" : changedOnMain || usesChangedCode.length ? "check" : "clear";
+      return { file, status, others, ...(changedOnMain ? { changedOnMain } : {}), ...(usesChangedCode.length ? { usesChangedCode } : {}) };
     });
     return text({
       me: asWho,
       results,
-      note: "Merge Ahead is read-only. 'in use' means another agent's work in progress (not merged yet): avoid their lines, or tell the user before changing them.",
+      note: "Merge Ahead is read-only. 'in use': another agent has work in progress in the file (not merged yet); avoid their lines, or tell the user before changing them. " +
+        "'check': the file changed on the main branch since your branch started (rebase first), or it uses a function or field someone is changing (write against the new version).",
     });
   }
 );
@@ -264,6 +289,10 @@ server.registerTool(
     return text({
       conflicts: snapshot.conflicts,
       mineOnly: snapshot.conflicts.filter((c) => c.between.includes(username)),
+      // Agent mode: code in one agent's change that uses a definition another
+      // agent (or the main branch) changed, and agents behind the main branch.
+      crossFile: snapshot.crossfile || [],
+      behindMain: (snapshot.drift || []).map(({ excerpt, hunks, ...d }) => d),
     });
   }
 );

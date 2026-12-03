@@ -125,9 +125,9 @@ instructions:
 
 | Tool | What it answers |
 |---|---|
-| `check_files(files)` | For each file you plan to touch: "clear", or "in use" with who, which lines, and an excerpt of their diff |
+| `check_files(files)` | For each file you plan to touch: "in use" (another agent has work in progress there: who, which lines, an excerpt of their diff), "check" (it changed on the main branch since your branch started, or it uses a function or field someone is changing: details included), or "clear" |
 | `whos_editing(file)` | Who has changes in progress in one file |
-| `current_conflicts` | Every collision in the room |
+| `current_conflicts` | Every collision in the room, plus cross-file uses and agents behind the main branch |
 | `get_teammate_changes`, `my_open_tasks`, `claim_my_task` | Team mode (see [team-mode.md](team-mode.md)) |
 
 Paths can be repo-relative, `./`-relative or absolute. An absolute path inside another

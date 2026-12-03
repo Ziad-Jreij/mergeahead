@@ -61,6 +61,18 @@ function textOf(toolName, input) {
   return String(input.new_string || input.content || "");
 }
 
+// Only what the edit WRITES. Replacing an old call to login() with something
+// else is moving away from it, not depending on it.
+function newTextOf(toolName, input) {
+  if (!input) return "";
+  if (toolName === "Write") return String(input.content || "");
+  if (toolName === "MultiEdit" && Array.isArray(input.edits)) {
+    return input.edits.map((e) => e?.new_string).filter(Boolean).map(String).join("\n");
+  }
+  if (toolName === "NotebookEdit") return String(input.new_source || "");
+  return String(input.new_string || input.content || "");
+}
+
 function render(hits) {
   const lines = [];
 
@@ -205,9 +217,11 @@ async function main() {
   // 3. Code another agent is changing in a different file (agent mode): a
   // call to login(email, password) while they make it login(token). A note,
   // once per session per change; never a question.
-  const uses = mode === "off" ? [] : findUses(state, payload, text);
+  const uses = mode === "off" ? [] : findUses(state, payload, newTextOf(toolName, input));
   if (uses.length) {
-    const key = `xref|${payload.session_id || ""}|${uses.map((u) => `${u.username}:${u.file}:${u.name}`).sort().join(",")}`;
+    // Keyed on the change itself (`after`), so a second change to the same
+    // function is news again in the same session.
+    const key = `xref|${payload.session_id || ""}|${uses.map((u) => `${u.username}:${u.file}:${u.name}:${u.after || u.kind}`).sort().join(",")}`;
     if (!seenBefore(repo, key)) {
       sections.push(renderUses(uses));
       append(repo, {

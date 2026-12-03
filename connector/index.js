@@ -180,6 +180,12 @@ async function report() {
   const upstream = rawUpstream
     ? { ...rawUpstream, changes: redact(rawUpstream.changes, privacyFilter(), { sharePatch }) }
     : null;
+  // The poll's baseline comes from the same moment as this report, so a merge
+  // in the first seconds after start-up is not absorbed as "already known".
+  if (baseWorktree) {
+    const [bp, mainHead] = await Promise.all([branchPoint(repoPath, baseWorktree), getHead(baseWorktree)]);
+    lastBranchPoint = `${bp}|${mainHead}`;
+  }
   socket.emit("changes", { changes, branch, head, base, upstream });
   const files = changes.map((c) => c.file).join(", ");
   console.log(

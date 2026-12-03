@@ -138,6 +138,7 @@ export function mainMoved(devs = []) {
         commits: up.commits || 0,
         head: up.head || null,
         hunks: landed.get(c.file)?.hunks || [],
+        ...(landed.get(c.file)?.binary ? { binary: true } : {}),
         excerpt: landed.get(c.file)?.patch ? landed.get(c.file).patch.slice(0, 1200) : null,
       });
     }

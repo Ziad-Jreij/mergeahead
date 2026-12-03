@@ -368,6 +368,15 @@ async function aheadUpCase() {
       "a call in another file to a function another agent re-signed gets a note with the new signature");
     assert(hook("pre-edit.sh", { session_id: "x1", cwd: search, hook_event_name: "PreToolUse", tool_name: "Write",
       tool_input: { file_path: join(search, "src/checkout.py"), content: "user = login(a, b)\n" } }) === null, "the same cross-file note is not repeated in one session");
+    const away = hook("pre-edit.sh", { session_id: "x2", cwd: search, hook_event_name: "PreToolUse", tool_name: "Edit",
+      tool_input: { file_path: join(search, "src/checkout.py"), old_string: "user = login(name, pw)", new_string: "user = authenticate(name)" } });
+    assert(!/changed its signature/.test(away?.additionalContext || ""), "replacing an old call with something else is not a cross-file use");
+    // billing changes login() a second time: news again, even in the same session.
+    writeFileSync(join(billing, "src/auth.py"), auth.replace("def login(user, password):\n    if not user:", "def login(user, password, *, strict=False, otp=None):\n    if not user or (strict and not user.active):"));
+    await until(() => read(searchReal)?.symbols?.some((x) => x.name === "login" && /otp/.test(x.after || "")), "the new signature to reach search's hook data");
+    const again = hook("pre-edit.sh", { session_id: "x1", cwd: search, hook_event_name: "PreToolUse", tool_name: "Write",
+      tool_input: { file_path: join(search, "src/checkout.py"), content: "user = login(a, b)\n" } });
+    assert(/otp=None/.test(again?.additionalContext || ""), "a second signature change to the same function is reported again in the same session");
     assert(/login/.test(hook("session-start.sh", { hook_event_name: "SessionStart", cwd: search })?.additionalContext || ""), "the session briefing names the re-signed function");
 
     // One MCP server for several agents (Cursor starts it once, in the main
@@ -429,6 +438,36 @@ async function aheadUpCase() {
       "editing lines that changed on the main branch asks, and shows what landed");
     assert(/main branch has 1 new commit/.test(hook("session-start.sh", { hook_event_name: "SessionStart", cwd: search })?.additionalContext || ""),
       "a new session is told the main branch moved under it");
+    await until(() => /is behind main/.test(out), "the terminal to report it", 5000);
+    assert(true, "ahead up prints that an agent is behind main");
+    // MCP: for agents without hooks (Codex, Copilot...), the same answer.
+    const mcpAsk = async (tool, args) => {
+      const p = spawn(process.execPath, [join(ROOT, "bin/ahead.js"), "mcp", "--cwd", search], { env: { ...env, PORT: "4107" }, stdio: ["pipe", "pipe", "ignore"] });
+      const replies = new Map();
+      let buf = "";
+      p.stdout.on("data", (d) => {
+        buf += d;
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          try { const m = JSON.parse(buf.slice(0, i)); if (m.id !== undefined) replies.set(m.id, m); } catch {}
+          buf = buf.slice(i + 1);
+        }
+      });
+      const rpc = async (id, method, params) => {
+        p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+        await until(() => replies.has(id), "MCP reply " + id);
+        return replies.get(id);
+      };
+      try {
+        await rpc(1, "initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+        p.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+        return JSON.parse((await rpc(2, "tools/call", { name: tool, arguments: args })).result.content[0].text);
+      } finally { p.kill(); }
+    };
+    const checked = await mcpAsk("check_files", { files: ["src/auth.py"] });
+    assert(checked.results[0].status === "check" && checked.results[0].changedOnMain?.commits === 1, "MCP check_files says a file changed on the main branch since the branch started");
+    const conflictsNow = await mcpAsk("current_conflicts", {});
+    assert(conflictsNow.behindMain.some((d) => d.username === "feature/search" && d.file === "src/auth.py"), "MCP current_conflicts lists agents behind main");
 
     // A new worktree appears while running, and is picked up.
     git("worktree", "add", "-q", ".claude/worktrees/docs", "-b", "worktree-docs");

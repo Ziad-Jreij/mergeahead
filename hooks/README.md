@@ -79,12 +79,16 @@ This is advisory: Merge Ahead has read-only access and has changed nothing.
 **2b. The main branch moved (agent mode).** When something has been merged into the main
 checkout since this branch started and it changed the file being edited,
 [`drift.js`](drift.js) treats those landed lines like another agent's: overlapping them
-asks, elsewhere in the file is a note once per session. Rebasing first keeps the merge
-small; Merge Ahead only says so.
+asks, elsewhere in the file is a note once per session. This covers the first edit to
+such a file too, before this branch has changed it. A file whose content already matches
+the main checkout (a squash merge, a cherry-pick) counts as landed. Rebasing first keeps
+the merge small; Merge Ahead only says so.
 
 **3. Code another agent is changing in a different file (agent mode).** The same idea
 as the contract guard, for work in progress. [`server/symbols.js`](../server/symbols.js)
-reads each other agent's diff for definitions it removed, renamed or re-signed; the
+reads each other agent's diff, and what landed on the main branch since this branch
+started, for definitions removed, renamed or re-signed (including class methods,
+parameters on later lines of a signature, and fields, matched as `.field`); the
 names go into the gate's `symbols.txt`, and [`crossfile.js`](crossfile.js) reports any
 that the edit uses in a different file, with the definition before and after. A note,
 once per session per change, never a question: git would merge both files, and only

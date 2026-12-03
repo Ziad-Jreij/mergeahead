@@ -230,21 +230,38 @@ async function up(flags) {
     console.log(`  ${red("!")} The collision feed was refused by the server (${reason}).`));
   const known = new Map();
   viewer.on("state", (s) => {
+    // Every line the feed can show, keyed, with what to print when it appears
+    // and when it clears: collisions, cross-file uses, agents behind main.
     const now = new Map();
     for (const k of s.conflicts || []) {
-      const key = `${k.file}|${[...k.between].sort().join("|")}`;
-      now.set(key, k);
+      const pair = [...k.between].sort().join(" ↔ "); // sorted: the same pair always reads the same way
+      now.set(`c|${k.file}|${pair}`, {
+        level: k.level,
+        show: `${k.level === "hard" ? red("●") : yellow("●")} ${bold(k.file)}  ${pair}  ${dim(k.level === "hard" ? "overlapping lines" : "same file, different lines")}`,
+        gone: `${green("✓")} ${k.file}  ${pair}  ${dim("no longer overlapping")}`,
+      });
+    }
+    for (const u of s.crossfile || []) {
+      const label = u.field ? `.${u.name}` : `${u.name}()`;
+      const by = u.landed ? "which changed on the main branch" : `which ${u.owner} is changing`;
+      now.set(`x|${u.username}|${u.file}|${u.name}|${u.owner}`, {
+        level: u.kind,
+        show: `${yellow("◆")} ${bold(u.file)}  ${u.username} calls ${label}, ${by}  ${dim(`(${u.definedIn})`)}`,
+        gone: `${green("✓")} ${u.file}  ${u.username}: ${label} no longer at risk`,
+      });
+    }
+    for (const d of s.drift || []) {
+      now.set(`d|${d.username}|${d.file}`, {
+        level: d.level,
+        show: `${d.level === "hard" ? red("▲") : yellow("▲")} ${bold(d.file)}  ${d.username} is behind main  ${dim(d.level === "hard" ? "the same lines changed there" : "the file changed there")}`,
+        gone: `${green("✓")} ${d.file}  ${d.username} is no longer behind main here`,
+      });
+    }
+    for (const [key, v] of now) {
       const prev = known.get(key);
-      if (!prev || prev.level !== k.level) {
-        const icon = k.level === "hard" ? red("●") : yellow("●");
-        const what = k.level === "hard" ? "overlapping lines" : "same file, different lines";
-        // Sorted, so the same pair always reads the same way.
-        console.log(`${icon} ${bold(k.file)}  ${[...k.between].sort().join(" ↔ ")}  ${dim(what)}`);
-      }
+      if (!prev || prev.level !== v.level) console.log(v.show);
     }
-    for (const [key, k] of known) {
-      if (!now.has(key)) console.log(`${green("✓")} ${k.file}  ${[...k.between].sort().join(" ↔ ")}  ${dim("no longer overlapping")}`);
-    }
+    for (const [key, v] of known) if (!now.has(key)) console.log(v.gone);
     known.clear();
     for (const [k, v] of now) known.set(k, v);
   });

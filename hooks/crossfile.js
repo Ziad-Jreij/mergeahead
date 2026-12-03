@@ -10,7 +10,7 @@
 // Pure apart from resolving symlinks in the edited path.
 
 import { relative, sep, isAbsolute } from "path";
-import { mentions } from "../server/symbols.js";
+import { usesSymbol } from "../server/symbols.js";
 import { ownerOf } from "./overlap.js";
 import { canonicalPath } from "../connector/worktrees.js";
 
@@ -46,7 +46,7 @@ export function findUses(state, payload, text, { canon = canonicalPath } = {}) {
   const seen = new Set();
   return symbols.filter((s) => {
     const key = `${s.username}|${s.file}|${s.name}`;
-    if (s.username === me || s.file === file || seen.has(key) || !mentions(text, s.name)) return false;
+    if (s.username === me || s.file === file || seen.has(key) || !usesSymbol(text, s)) return false;
     seen.add(key);
     return true;
   });
@@ -54,12 +54,19 @@ export function findUses(state, payload, text, { canon = canonicalPath } = {}) {
 
 export function renderUses(hits) {
   const lines = hits.slice(0, MAX_SHOWN).map((s) => {
-    const who = `agent \`${s.username}\`${s.branch ? ` (branch \`${s.branch}\`)` : ""}`;
-    const did = s.kind === "removed" ? "removed it" : s.kind === "renamed" ? "renamed it" : "changed its signature";
+    const what = s.field ? `\`.${s.name}\`` : `\`${s.name}\``;
+    const did = s.kind === "removed" ? "removed it" : s.kind === "renamed" ? "renamed it" : s.field ? "changed its type" : "changed its signature";
     const change = s.after
       ? `    before: ${s.before}\n    after:  ${s.after}`
       : `    was: ${s.before}`;
-    return `- \`${s.name}\` in \`${s.file}\`: ${who} ${did}, not merged yet.\n${change}`;
+    // Landed: merged into the main branch after this branch started, so this
+    // worktree still has the old version and its code will break on rebase.
+    if (s.landed) {
+      const landedDid = s.kind === "removed" ? "was removed" : s.kind === "renamed" ? "was renamed" : s.field ? "changed type" : "changed signature";
+      return `- ${what} in \`${s.file}\` ${landedDid} on the main branch after this branch started; this worktree still has the old version.\n${change}`;
+    }
+    const who = `agent \`${s.username}\`${s.branch ? ` (branch \`${s.branch}\`)` : ""}`;
+    return `- ${what} in \`${s.file}\`: ${who} ${did}, not merged yet.\n${change}`;
   });
   if (hits.length > MAX_SHOWN) lines.push(`- and ${hits.length - MAX_SHOWN} more.`);
   return (

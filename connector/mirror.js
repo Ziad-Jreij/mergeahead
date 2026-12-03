@@ -103,14 +103,31 @@ export function project(snapshot, { me } = {}) {
           )
       : [];
 
-  // Agent mode: files this worktree is changing that have changed on the main
-  // checkout since its branch started (server/conflicts.js mainMoved).
-  const drift =
-    mode === "agents"
-      ? (snapshot.drift || [])
-          .filter((d) => d.username === me)
-          .map((d) => ({ file: d.file, level: d.level, hunks: d.hunks || [], excerpt: d.excerpt || null, commits: d.commits || 0 }))
-      : [];
+  // Agent mode: files that have changed on the main checkout since this
+  // branch started (connector/gitDiff.js getUpstreamChanges). All of them,
+  // not only the ones this worktree has already changed: the FIRST edit to a
+  // stale file is the one worth catching. `level` is the server's verdict
+  // where this worktree has changes there too (server/conflicts.js mainMoved).
+  const meDev = devs.find((d) => d.username === me);
+  const up = mode === "agents" && meDev?.upstream ? meDev.upstream : null;
+  const verdict = new Map((snapshot.drift || []).filter((d) => d.username === me).map((d) => [d.file, d.level]));
+  const drift = up
+    ? (up.changes || []).map((c) => ({
+        file: c.file,
+        level: verdict.get(c.file) || "untouched",
+        hunks: c.hunks || [],
+        ...(c.binary ? { binary: true } : {}),
+        excerpt: c.patch ? c.patch.slice(0, 1200) : null,
+        commits: up.commits || 0,
+      }))
+    : [];
+  // Definitions that changed on the main branch since this branch started:
+  // code here may still call them the old way (crossfile.js, `landed`).
+  if (up) {
+    for (const c of up.changes || []) {
+      for (const sym of changedSymbols(c.file, c.patch)) symbols.push({ ...sym, username: "main", branch: null, landed: true });
+    }
+  }
 
   return {
     repoId: snapshot.repoId,

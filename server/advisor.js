@@ -238,6 +238,29 @@ export function proposeAdvisories(pipelineState) {
     for (const u of crossFile(devs).uses) {
       const did = u.kind === "removed" ? "removing" : u.kind === "renamed" ? "renaming" : "changing the signature of";
       const change = u.after ? `\n  before: ${u.before}\n  after:  ${u.after}` : `\n  was: ${u.before}`;
+      if (u.landed) {
+        // Already on the main branch: the fix is to rebase and follow it.
+        out.push({
+          id: newId(),
+          kind: "advice",
+          key: `advice:xref-main:${u.username}:${u.file}:${u.name}`,
+          title: `${u.username} calls ${symbolLabel(u)}, which changed on the main branch`,
+          description: `${symbolLabel(u)} in ${u.definedIn} changed on the main branch after ${u.username}'s branch started, ` +
+            `and ${u.username}'s change to ${u.file} uses it. It will break when that branch is rebased or merged.`,
+          file: u.file,
+          between: [u.username],
+          severity: "soft",
+          promptFor: u.username,
+          prompt: `\`${u.name}\` in \`${u.definedIn}\` changed on the main branch after my branch started:${change}\n\n` +
+            `My change to \`${u.file}\` uses the old version. Rebase my branch onto the main branch, update every use ` +
+            `of \`${u.name}\` in my changes to the new version, run the tests, and summarize what changed.`,
+          status: "open",
+          owner: null,
+          ownerName: null,
+          createdAt: Date.now(),
+        });
+        continue;
+      }
       out.push({
         id: newId(),
         kind: "advice",

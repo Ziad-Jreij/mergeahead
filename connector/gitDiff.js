@@ -158,17 +158,35 @@ export async function branchPoint(repoPath, baseWorktree) {
 //
 //   null when the main checkout has not moved (or this IS the main checkout),
 //   else { base, head, commits, changes: [{ file, hunks, patch, ... }] }
+// Files whose content in this worktree differs from the main checkout's head.
+// A change to any OTHER file has already landed, however it got there: a
+// squash merge (which does not move the branch point), a cherry-pick, or the
+// same edit made on both sides. Untracked files are not compared here.
+async function differsFromMain(repoPath, mainHead) {
+  try {
+    const out = await git(repoPath, ["diff", "--name-only", "-z", mainHead]);
+    return new Set(out.split("\0").filter(Boolean));
+  } catch {
+    return null; // cannot tell: keep everything
+  }
+}
+
 export async function getUpstreamChanges(repoPath, baseWorktree) {
   if (!baseWorktree) return null;
   try {
     const head = (await git(baseWorktree, ["rev-parse", "HEAD"])).trim();
     const base = (await git(repoPath, ["merge-base", "HEAD", head])).trim();
     if (!base || base === head) return null;
-    const [diff, count] = await Promise.all([
+    const [diff, count, differs] = await Promise.all([
       git(repoPath, ["diff", base, head, "--unified=0"]),
       git(repoPath, ["rev-list", "--count", `${base}..${head}`]),
+      differsFromMain(repoPath, head),
     ]);
-    return { base, head, commits: parseInt(count.trim(), 10) || 0, changes: parseDiff(diff) };
+    // A file this worktree already has exactly as on main is not news to it
+    // (after a squash merge of this very branch, all of them).
+    const changes = parseDiff(diff).filter((c) => !differs || differs.has(c.file));
+    if (!changes.length) return null;
+    return { base, head, commits: parseInt(count.trim(), 10) || 0, changes };
   } catch {
     return null;
   }
@@ -180,6 +198,14 @@ export async function getPendingChanges(repoPath, { exclude = [], untracked = tr
     const base = await branchPoint(repoPath, baseWorktree);
     const diff = await git(repoPath, ["diff", base, "--unified=0"]);
     tracked = parseDiff(diff);
+    // Agent mode: drop files that already match the main checkout. After a
+    // squash merge the branch point stays put, and without this the merged
+    // work would stay "in progress" and conflict with its own landed copy.
+    if (baseWorktree && base !== "HEAD") {
+      const mainHead = (await git(baseWorktree, ["rev-parse", "HEAD"])).trim();
+      const differs = await differsFromMain(repoPath, mainHead);
+      if (differs) tracked = tracked.filter((c) => differs.has(c.file));
+    }
   } catch {
     // No commits yet, not a repo, git missing — report a clean tree rather than
     // crashing the daemon.

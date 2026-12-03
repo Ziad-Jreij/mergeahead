@@ -41,7 +41,8 @@ function readStdin() {
 // Agent mode: files this branch is changing that have changed on the main
 // branch since it started. Best heard before the first edit, not at merge time.
 export function driftBriefing(state) {
-  const drift = state?.mode === "agents" ? state.drift || [] : [];
+  // Only files this branch is changing too; the rest is news at the first edit.
+  const drift = state?.mode === "agents" ? (state.drift || []).filter((d) => d.level !== "untouched") : [];
   if (!drift.length) return null;
   const commits = drift[0].commits || 0;
   const lines = drift.map((d) => `- \`${d.file}\`${d.level === "hard" ? " (the same lines as your changes)" : ""}`);

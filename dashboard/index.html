@@ -643,7 +643,7 @@ const whoChip = (name, extra = "") =>
 // the reader's.
 const LEVEL = { hard: "Overlapping lines", soft: "Same file" };
 // `login()` for a function, `Session` for a class or type.
-const symLabel = (s) =>
+const symLabel = (s) => s.field ? `.${s.name}` :
   /^\s*(export\s+)?(default\s+)?(abstract\s+)?(pub(\([^)]*\))?\s+)?(class|struct|interface|type|enum|trait)\b/.test(s.before || "")
     ? s.name : `${s.name}()`;
 const SYM_DID = { removed: "removes", renamed: "renames", signature: "changes the signature of" };
@@ -951,7 +951,7 @@ function render(state) {
         const uses = (state.crossfile || []).filter((x) => x.file === f.file);
         const symHtml =
           defs.map((x) => `<span>${esc(x.username)} ${SYM_DID[x.kind] || "changes"} <code>${esc(symLabel(x))}</code></span>`).join("") +
-          uses.map((x) => `<span class="use">⚠ ${esc(x.username)} calls <code>${esc(symLabel(x))}</code>, which ${esc(x.owner)} is changing in <code>${esc(x.definedIn)}</code></span>`).join("") +
+          uses.map((x) => `<span class="use">⚠ ${esc(x.username)} calls <code>${esc(symLabel(x))}</code>, which ${x.landed ? "changed on the main branch" : `${esc(x.owner)} is changing`} in <code>${esc(x.definedIn)}</code></span>`).join("") +
           (state.drift || []).filter((x) => x.file === f.file).map((x) =>
             `<span class="use">⚠ the main branch changed this since ${esc(x.username)} started${x.level === "hard" ? " (same lines)" : ""}</span>`).join("");
         const symEl = el.querySelector(".f-sym");
@@ -1196,7 +1196,7 @@ function renderDiff(file) {
   const xNotes =
     (latest.crossfile || []).filter((x) => x.file === file).map((x) =>
       `<div class="diff-note xref"><b>Uses code another agent is changing.</b> ${esc(x.username)}'s change here calls ` +
-      `<code>${esc(symLabel(x))}</code>; ${esc(x.owner)} ${SYM_DONE[x.kind] || "is changing it in"} <code>${esc(x.definedIn)}</code>. ` +
+      `<code>${esc(symLabel(x))}</code>; ${x.landed ? "the main branch" : esc(x.owner)} ${SYM_DONE[x.kind] || "is changing it in"} <code>${esc(x.definedIn)}</code>. ` +
       `Git will merge both files; a mismatch would only show when the code runs.<pre>${esc(change(x))}</pre></div>`).join("") +
     (latest.symbols || []).filter((x) => x.file === file).map((x) =>
       `<div class="diff-note def"><b>${esc(x.username)} ${SYM_DID[x.kind] || "changes"} <code>${esc(symLabel(x))}</code>.</b> ` +

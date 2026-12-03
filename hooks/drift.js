@@ -38,7 +38,7 @@ export function findDrift(state, payload, { read = (p) => readFileSync(p, "utf8"
   const toolName = payload.tool_name || "";
   const range = current == null && toolName !== "Write" ? null : editRange(toolName, input, current);
   const mine = (state.files || []).find((f) => f.file === file && f.username === owner.name)?.hunks || [];
-  return { file, me: owner.name, ...d, hard: overlapsHunks(range, d.hunks, mine) };
+  return { file, me: owner.name, ...d, hard: overlapsHunks(range, d.hunks, mine, { binary: d.binary }) };
 }
 
 export function renderDrift(dr) {
