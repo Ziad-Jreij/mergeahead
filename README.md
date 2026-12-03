@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Ziad-Jreij/mergeahead/actions/workflows/test.yml"><img alt="tests" src="https://github.com/Ziad-Jreij/mergeahead/actions/workflows/test.yml/badge.svg"></a>
+  <a href="https://www.npmjs.com/package/mergeahead"><img alt="npm" src="https://img.shields.io/npm/v/mergeahead.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Node 20+" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg">
 </p>
