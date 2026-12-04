@@ -128,6 +128,15 @@ Tests clear `ANTHROPIC_API_KEY` and use isolated state files, ports 4100-4108 an
 temporary `AHEAD_CACHE_DIR`. Keep it that way. Tests must never touch the real
 `~/.cache/ahead`, `~/.claude` or `.ahead-state.json`.
 
+## Releases and upkeep
+
+Merge Ahead is published on npm as `mergeahead`, with a GitHub release per version.
+[RELEASING.md](RELEASING.md) has where everything lives (including the GitHub and npm
+settings that are not in git), the release steps and how to verify them, and a
+checklist for coming back to the project after a while. At the start of a session
+after a long gap, run that checklist before new work. When a release step, a setting or
+a workflow changes, update RELEASING.md in the same change.
+
 ## Model calls
 
 Optional (`ANTHROPIC_API_KEY`); everything degrades to deterministic behaviour
