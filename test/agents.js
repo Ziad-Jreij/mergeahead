@@ -369,6 +369,37 @@ async function mirrorCase() {
   assert(!existsSync(join(mirrorDir("/tmp/ahead-agents-mirror"), "root")) && !existsSync(file), "clearing a mirror removes its state and its worktree path");
 }
 
+async function evaluateCase() {
+  const { evaluateEdit } = await import("../hooks/evaluate.js");
+  const lines = ["l1", "l2", "l3", "l4", "def login(u):", "  a", "  b", "  c", "l9", "l10", "l11", "def logout(u):", "  x"].join("\n");
+  const read = () => lines;
+  const state = {
+    mode: "agents", me: "search", worktrees: { search: "/w/search", billing: "/w/billing" },
+    files: [{ username: "billing", branch: "worktree-billing", file: "src/auth.py", hunks: [{ start: 5, end: 8, oldStart: 5, oldCount: 4, newCount: 4 }], excerpt: "@@ -5 +5 @@\n-def login(u):\n+def login(u, *, strict=False):" }],
+    drift: [{ file: "src/auth.py", level: "untouched", hunks: [{ start: 5, end: 5, oldStart: 5, oldCount: 1, newCount: 1 }], commits: 2 }],
+    symbols: [{ name: "charge", file: "src/pay.py", kind: "signature", before: "def charge(amount):", after: "def charge(amount, currency):", username: "billing", branch: "worktree-billing" }],
+  };
+  const edit = (file, old, now = "z") => ({ session_id: "s", tool_name: "Edit", tool_input: { file_path: file, old_string: old, new_string: now } });
+  const seen = [];
+  const run = (...a) => { const v = evaluateEdit(...a); seen.push(v.action); return v; };
+
+  assert(run(null, edit("/w/search/src/auth.py", "l1"), { read }).action === "none", "no mirror state means no verdict to give");
+  const hard = run(state, edit("/w/search/src/auth.py", "def login(u):"), { read });
+  assert(hard.action === "ask" && hard.findings.map((f) => f.kind).join() === "overlap,drift", "an edit on another agent's lines that also changed on main asks, with both findings in order");
+  assert(hard.findings[0].severity === "hard" && hard.findings[0].with.join() === "billing" && hard.findings[0].file === "src/auth.py", "a finding names its file and who else is involved");
+  assert(/"billing"/.test(hard.messages.user) && !/main branch/.test(hard.messages.user), "the first question wins: the other agent before the main branch");
+  assert(hard.messages.agent.includes("strict=False") && hard.messages.agent.includes("main branch"), "the agent's note carries every finding");
+  const warn = run(state, edit("/w/search/src/auth.py", "def login(u):"), { guard: "warn", read });
+  assert(warn.action === "note" && warn.messages.user === null && warn.findings.length === 2, "AHEAD_GUARD=warn keeps the findings and drops the question");
+  assert(run(state, edit("/w/search/src/auth.py", "def login(u):"), { guard: "off", read }).action === "none", "AHEAD_GUARD=off turns off the checks between worktrees");
+  assert(run(state, edit("/w/search/src/auth.py", "def login(u):"), { guard: "deny", read }).action === "ask", "an unknown guard mode is treated as ask");
+  const soft = run(state, edit("/w/search/src/auth.py", "def logout(u):"), { read });
+  assert(soft.action === "note" && soft.findings.every((f) => f.severity === "soft"), "different lines are a note, never a question");
+  const uses = run(state, edit("/w/search/src/api.py", "x", "charge(10)"), { read });
+  assert(uses.action === "note" && uses.findings[0].kind === "crossfile" && uses.findings[0].with.join() === "billing", "a use of code another agent is changing is a crossfile note");
+  assert(seen.every((a) => ["none", "note", "ask"].includes(a)), "a verdict is only ever none, note or ask");
+}
+
 async function main() {
   try {
     await adapterCase();
@@ -378,6 +409,7 @@ async function main() {
     await bitsCase();
     await crossFileCase();
     await driftCase();
+    await evaluateCase();
     await mirrorCase();
     console.log(`\n✓ agents: ${passed} checks passed`);
     rmSync(TMP, { recursive: true, force: true });

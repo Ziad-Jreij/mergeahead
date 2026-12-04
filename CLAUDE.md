@@ -76,6 +76,7 @@ connector/
   mcp.js                stdio MCP server for an agent (read-only viewer)
 hooks/
   pre-edit.sh / .js     PreToolUse: shell gate, Node slow path
+  evaluate.js           every check for one edit, as a verdict: none, note or ask (pure apart from reading the edited file)
   host.sh               which program started a Claude Code hook; silent if its own hooks answer
   overlap.js            agent-mode guard logic (pure apart from reading the edited file)
   session-start.sh/.js  SessionStart briefing
@@ -159,7 +160,7 @@ current model IDs and API usage against Anthropic's docs before changing these.
 
 - ESM, Node 20+, two-space indent. No TypeScript, no bundler, no build step.
 - Pure modules stay pure (`gitDiff`, `privacy`, `worktrees`, `conflicts`' heuristic,
-  `hunks`, `symbols`, `access`, `registry`, `overlap`, `crossfile`, `hooks/agents`, `hooks/patch`, `bin/setup`). Side effects
+  `hunks`, `symbols`, `access`, `registry`, `overlap`, `evaluate`, `crossfile`, `hooks/agents`, `hooks/patch`, `bin/setup`). Side effects
   live in the `index.js` files and `bin/ahead.js`.
 - A new agent is an adapter, not a fork: see "Adding an agent" in `docs/agents.md`.
 - The pre-edit hook's common path must stay in shell and exit in a few milliseconds.

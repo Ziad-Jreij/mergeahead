@@ -59,8 +59,8 @@ jobs:
       - name: Assert the advisor cannot act
         run: |
           if grep -nE "^\s*import .*(child_process|[\"']fs[\"']|node:fs)" \
-               server/advisor.js server/contracts.js; then
-            echo "::error::advisor/contracts imported fs or child_process - the read-only boundary is broken (CLAUDE.md)"
+               server/advisor.js server/contracts.js hooks/evaluate.js; then
+            echo "::error::advisor/contracts/evaluate imported fs or child_process - the read-only boundary is broken (CLAUDE.md)"
             exit 1
           fi
           echo "read-only boundary intact"

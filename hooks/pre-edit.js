@@ -20,17 +20,12 @@
 // somebody cannot edit their own file.
 
 import { read, mirrorDir } from "../connector/mirror.js";
-import { findOverlap, renderOverlap } from "./overlap.js";
-import { findUses, renderUses } from "./crossfile.js";
-import { findDrift, renderDrift } from "./drift.js";
+import { evaluateEdit, GUARD_MODES } from "./evaluate.js";
 import { readFileSync, writeFileSync, renameSync } from "fs";
 import { join } from "path";
-import { fromEntries, match } from "../server/registry.js";
 import { append, excerpt } from "../connector/eventlog.js";
 import { agentFrom, normalizePreEdit, renderPreEdit, contextBeforeEdit, canAsk, callKey } from "./agents.js";
 import { hold } from "./pending.js";
-
-const MAX_SHOWN = 3;
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -40,63 +35,6 @@ function readStdin() {
     process.stdin.on("end", () => resolve(data));
     process.stdin.on("error", () => resolve(""));
   });
-}
-
-// What is this edit about to put into the file?
-//
-// Write gives whole content; Edit gives the replacement. We look at the NEW text
-// specifically: the question is what the agent is about to depend on, not what
-// was there before.
-function textOf(toolName, input) {
-  if (!input) return "";
-  if (toolName === "Write") return String(input.content || "");
-  if (toolName === "Edit") {
-    return [input.new_string, input.old_string].filter(Boolean).map(String).join("\n");
-  }
-  if (toolName === "MultiEdit" && Array.isArray(input.edits)) {
-    return input.edits.flatMap((e) => [e?.new_string, e?.old_string]).filter(Boolean).map(String).join("\n");
-  }
-  if (toolName === "NotebookEdit") return String(input.new_source || "");
-  // An edit an adapter could not place on lines (Cursor's code_edit) still
-  // carries its new text: check that for contracts in flight.
-  return String(input.new_string || input.content || "");
-}
-
-// Only what the edit WRITES. Replacing an old call to login() with something
-// else is moving away from it, not depending on it.
-function newTextOf(toolName, input) {
-  if (!input) return "";
-  if (toolName === "Write") return String(input.content || "");
-  if (toolName === "MultiEdit" && Array.isArray(input.edits)) {
-    return input.edits.map((e) => e?.new_string).filter(Boolean).map(String).join("\n");
-  }
-  if (toolName === "NotebookEdit") return String(input.new_source || "");
-  return String(input.new_string || input.content || "");
-}
-
-function render(hits) {
-  const lines = [];
-
-  for (const h of hits.slice(0, MAX_SHOWN)) {
-    const what =
-      h.kind === "removed"
-        ? "is being REMOVED"
-        : h.kind === "added"
-        ? "was ADDED"
-        : `is changing (${h.kind})`;
-    let line = `- \`${h.symbol}\` ${what} on \`${h.branch}\` by ${h.username} (${h.durability}).`;
-    if (h.replacement) line += ` Replaced by \`${h.replacement}\`.`;
-    if (h.note) line += `\n  ${h.note}`;
-    if (h.intent) line += `\n  Branch intent: ${h.intent}`;
-    lines.push(line);
-  }
-
-  return `Merge Ahead: contracts in flight on other branches that this edit depends on:
-
-${lines.join("\n")}
-
-Write against the new shape rather than the one currently in this working tree.
-This is advisory: Merge Ahead has read-only access and has changed nothing.`;
 }
 
 // Soft notes ("another agent is elsewhere in this file") are said once per
@@ -128,7 +66,7 @@ function seenBefore(repo, key) {
 // tells the agent; "off" disables the cross-worktree guard.
 function guardMode(state) {
   const m = String(process.env.AHEAD_GUARD || state?.guard || "ask").toLowerCase();
-  return ["ask", "warn", "off"].includes(m) ? m : "ask";
+  return GUARD_MODES.includes(m) ? m : "ask";
 }
 
 async function main() {
@@ -167,94 +105,68 @@ async function main() {
   if (out) process.stdout.write(out);
 }
 
-// Every check for one edit. Adds its messages to `sections`; returns the
-// question for the human, if there is one.
-function check(repo, state, payload, sections) {
-  const toolName = payload.tool_name || "";
-  const input = payload.tool_input || {};
+// Every check for one edit (hooks/evaluate.js), then what only the hook does:
+// say a soft note once, and log what was said. Adds the notes to `sections`;
+// returns the question for the human, if there is one.
+function check(repo, state, edit, sections) {
+  const guard = guardMode(state);
+  const { findings } = evaluateEdit(state, edit, { guard });
+  const session = edit.session_id || "";
+  const tool = edit.tool_name || "";
   let ask = null;
-
-  // 1. Contracts in flight on other branches (team mode's catch).
-  const text = textOf(toolName, input);
-  if (text && state.contracts && state.contracts.length) {
-    const registry = fromEntries(state.contracts);
-    const hits = match(registry, text, { excludeDev: state.me || undefined, limit: MAX_SHOWN });
-    if (hits.length) {
-      // Record it — the prevented-break log (docs/design/roadmap.md 1.6). Never throws.
-      append(repo, {
-        type: "warning",
-        me: state.me || null,
-        tool: toolName,
-        file: String(input.file_path || ""),
-        hits: hits.map((h) => ({
-          symbol: h.symbol,
-          kind: h.kind,
-          branch: h.branch,
-          username: h.username,
-          durability: h.durability,
-          replacement: h.replacement || null,
-        })),
-        excerpt: excerpt(text, hits.map((h) => h.symbol)),
-      });
-      sections.push(render(hits));
-    }
+  for (const f of findings) {
+    const key = onceKey(f, session);
+    if (key && seenBefore(repo, key)) continue;
+    sections.push(f.message);
+    if (f.question && guard === "ask" && !ask) ask = f.question;
+    append(repo, logEntry(f, state, tool));
   }
-
-  // 2. Another agent in this file right now (agent mode's guard).
-  const mode = guardMode(state);
-  const overlap = mode === "off" ? null : findOverlap(state, payload);
-  if (overlap) {
-    const soft = !overlap.hard;
-    const key = `${payload.session_id || ""}|${overlap.file}|${overlap.others.map((o) => o.username).sort().join(",")}`;
-    if (!(soft && seenBefore(repo, key))) {
-      const { context, reason } = renderOverlap(overlap);
-      sections.push(context);
-      if (overlap.hard && mode === "ask") ask = reason;
-      append(repo, {
-        type: "overlap",
-        me: overlap.me,
-        tool: toolName,
-        file: overlap.file,
-        hard: overlap.hard,
-        with: overlap.others.map((o) => o.username),
-      });
-    }
-  }
-
-  // 2b. The main branch moved under this worktree (agent mode): this file has
-  // changed there since the branch started. Same rules as another agent's lines.
-  const drift = mode === "off" ? null : findDrift(state, payload);
-  if (drift) {
-    const key = `drift|${payload.session_id || ""}|${drift.file}`;
-    if (!(!drift.hard && seenBefore(repo, key))) {
-      const { context, reason } = renderDrift(drift);
-      sections.push(context);
-      if (drift.hard && mode === "ask" && !ask) ask = reason;
-      append(repo, { type: "drift", me: state.me || null, tool: toolName, file: drift.file, hard: drift.hard, commits: drift.commits });
-    }
-  }
-
-  // 3. Code another agent is changing in a different file (agent mode): a
-  // call to login(email, password) while they make it login(token). A note,
-  // once per session per change; never a question.
-  const uses = mode === "off" ? [] : findUses(state, payload, newTextOf(toolName, input));
-  if (uses.length) {
-    // Keyed on the change itself (`after`), so a second change to the same
-    // function is news again in the same session.
-    const key = `xref|${payload.session_id || ""}|${uses.map((u) => `${u.username}:${u.file}:${u.name}:${u.after || u.kind}`).sort().join(",")}`;
-    if (!seenBefore(repo, key)) {
-      sections.push(renderUses(uses));
-      append(repo, {
-        type: "xref",
-        me: state.me || null,
-        tool: toolName,
-        file: String(input.file_path || ""),
-        uses: uses.map((u) => ({ name: u.name, file: u.file, kind: u.kind, username: u.username })),
-      });
-    }
-  }
-
   return ask;
+}
+
+// Soft notes are said once per session; hard ones every time, and contract
+// warnings every time (each is about the code being written right now).
+function onceKey(f, session) {
+  if (f.kind === "overlap" && f.severity === "soft") {
+    return `${session}|${f.file}|${f.overlap.others.map((o) => o.username).sort().join(",")}`;
+  }
+  if (f.kind === "drift" && f.severity === "soft") return `drift|${session}|${f.file}`;
+  // Keyed on the change itself (`after`), so a second change to the same
+  // function is news again in the same session.
+  if (f.kind === "crossfile") {
+    return `xref|${session}|${f.uses.map((u) => `${u.username}:${u.file}:${u.name}:${u.after || u.kind}`).sort().join(",")}`;
+  }
+  return null;
+}
+
+// What goes in events.jsonl (connector/eventlog.js), per kind.
+function logEntry(f, state, tool) {
+  const me = state.me || null;
+  if (f.kind === "contract") {
+    // The prevented-break log (docs/design/roadmap.md 1.6).
+    return {
+      type: "warning", me, tool, file: f.file,
+      hits: f.hits.map((h) => ({
+        symbol: h.symbol,
+        kind: h.kind,
+        branch: h.branch,
+        username: h.username,
+        durability: h.durability,
+        replacement: h.replacement || null,
+      })),
+      excerpt: excerpt(f.text, f.hits.map((h) => h.symbol)),
+    };
+  }
+  if (f.kind === "overlap") {
+    return { type: "overlap", me: f.overlap.me, tool, file: f.file, hard: f.overlap.hard, with: f.overlap.others.map((o) => o.username) };
+  }
+  if (f.kind === "drift") {
+    return { type: "drift", me, tool, file: f.file, hard: f.drift.hard, commits: f.drift.commits };
+  }
+  return {
+    type: "xref", me, tool, file: f.file,
+    uses: f.uses.map((u) => ({ name: u.name, file: u.file, kind: u.kind, username: u.username })),
+  };
 }
 
 main().catch(() => {

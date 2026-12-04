@@ -48,6 +48,12 @@ When no connector is running at all, the gate exits before reading its input.
 
 ## What the pre-edit hook checks
 
+All the checks live in [`evaluate.js`](evaluate.js), which returns a verdict for one
+edit: its findings, the note for the agent, and an action of `none`, `note` or `ask`.
+It writes nothing and reads no environment. `pre-edit.js` adds what has side effects:
+`AHEAD_GUARD`, saying a soft note once per session (`seen.json`), and the event log.
+See [docs/design/integration.md](../docs/design/integration.md).
+
 **1. Another agent in this file (agent mode, `ahead up`).**
 [`overlap.js`](overlap.js) works out which worktree the edit belongs to, applies the
 edit to the file's current text and diffs the two (`lineChanges`), so only lines that
