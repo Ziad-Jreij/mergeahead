@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+Merge Ahead is now licensed under the Apache License 2.0. Versions up to 0.2.0 stay
+under the MIT License. Nothing changes in what Merge Ahead does.
+
+- Apache 2.0 adds an explicit patent licence from everyone who contributes, and makes
+  the terms of each contribution clear without a separate agreement.
+- A `NOTICE` file holds the copyright line, as Apache 2.0 expects.
+
 ## 0.2.0
 
 Two more agents get hooks: GitHub Copilot, and Codex (which had only the MCP server).

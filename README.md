@@ -9,11 +9,11 @@
 <p align="center">
   <a href="https://github.com/Ziad-Jreij/mergeahead/actions/workflows/test.yml"><img alt="tests" src="https://github.com/Ziad-Jreij/mergeahead/actions/workflows/test.yml/badge.svg"></a>
   <a href="https://www.npmjs.com/package/mergeahead"><img alt="npm" src="https://img.shields.io/npm/v/mergeahead.svg"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <a href="LICENSE"><img alt="Apache 2.0 license" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
   <img alt="Node 20+" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg">
 </p>
 
-Merge Ahead is a free, open-source (MIT) command-line tool for developers who run several
+Merge Ahead is a free, open-source (Apache 2.0) command-line tool for developers who run several
 AI coding agents at once. While Claude Code, Cursor, Copilot or Codex agents work in separate git
 worktrees, it warns each agent when another is changing the same code, so merge conflicts
 are caught before anything is committed.
@@ -294,7 +294,8 @@ No. Everything runs on `127.0.0.1`. Diffs leave your machine only if you set
 `ANTHROPIC_API_KEY`, and files that hold secrets never share their content.
 
 **Is Merge Ahead free?**
-Yes, it is MIT licensed. The optional AI layer uses your own Anthropic API key.
+Yes, it is open source under the Apache License 2.0. The optional AI layer uses your own
+Anthropic API key.
 
 **How do I remove it?**
 Stop `ahead up` with Ctrl-C and run `ahead init --remove`, adding `--agent cursor`,
@@ -327,4 +328,4 @@ never acts on your code.
 
 ## License
 
-[MIT](LICENSE)
+[Apache License 2.0](LICENSE). Versions up to 0.2.0 were released under the MIT License.

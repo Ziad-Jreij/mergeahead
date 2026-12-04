@@ -1,6 +1,6 @@
 {
   "name": "mergeahead",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Detect merge conflicts between parallel AI coding agents (Claude Code, Cursor, GitHub Copilot, Codex) in git worktrees before they commit. Local, read-only, with an MCP server.",
   "keywords": [
     "claude-code",
@@ -36,7 +36,7 @@
     "type": "git",
     "url": "git+https://github.com/Ziad-Jreij/mergeahead.git"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": {
     "name": "Ziad Jreij",
     "url": "https://github.com/Ziad-Jreij"
@@ -55,6 +55,7 @@
     "docs/",
     "README.md",
     "LICENSE",
+    "NOTICE",
     "scripts/demo-agents.sh",
     "CHANGELOG.md",
     "!docs/images"

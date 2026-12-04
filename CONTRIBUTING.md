@@ -74,4 +74,5 @@ Please don't open a public issue. See [SECURITY.md](SECURITY.md).
 
 Be kind and assume good faith. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-By contributing, you agree your contribution is licensed under the [MIT License](LICENSE).
+By contributing, you agree your contribution is licensed under the
+[Apache License 2.0](LICENSE).
