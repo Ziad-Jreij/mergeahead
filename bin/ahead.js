@@ -16,7 +16,7 @@ import { dirname, join, relative, resolve } from "path";
 import { fileURLToPath } from "url";
 import { homedir } from "os";
 import { createInterface } from "readline";
-import { AGENTS, claudeSettings, cursorHooks, copilotHooks, COPILOT_HOOK_FILE, mcpJson, markedBlock, codexToml, AGENT_INSTRUCTIONS, MCP_NAME } from "./setup.js";
+import { AGENTS, claudeSettings, cursorHooks, copilotHooks, codexHooks, COPILOT_HOOK_FILE, mcpJson, markedBlock, codexToml, AGENT_INSTRUCTIONS, MCP_NAME } from "./setup.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -60,7 +60,7 @@ ${bold("Agent mode")} (one machine, several agents in git worktrees)
   ahead init [--agent claude|cursor|codex|copilot] [--project] [--remove]
       Let each agent see the others. Default: Claude Code, in your user settings.
       --agent cursor:  Cursor's hooks and MCP server (~/.cursor).
-      --agent codex:   Codex's MCP server and instructions (~/.codex).
+      --agent codex:   Codex's hooks, MCP server and instructions (~/.codex).
       --agent copilot: GitHub Copilot's hooks and MCP server (~/.copilot), for
                        Copilot CLI and the VS Code Agents window.
       --project: Claude Code only, this repo's .claude/settings.local.json.
@@ -377,15 +377,25 @@ function init(flags) {
   }
 
   if (agent === "codex") {
+    const hooksFile = join(codexDir(), "hooks.json");
     const config = join(codexDir(), "config.toml");
     const notes = join(codexDir(), "AGENTS.md");
     const read = (f) => (existsSync(f) ? readFileSync(f, "utf8") : "");
+    // A hooks.json that only ever held ours is deleted, not left as "{}".
+    const codexConfig = codexHooks(readJson(hooksFile), ROOT, { remove });
+    const h = save(hooksFile, remove && !Object.keys(codexConfig).length ? "" : codexConfig, { remove });
     const a = save(config, markedBlock(read(config), codexToml(ROOT), { remove }), { remove });
     const b = save(notes, markedBlock(read(notes), AGENT_INSTRUCTIONS, { remove, markdown: true }), { remove });
-    if (!a && !b) return nothing(config);
+    if (!h && !a && !b) return nothing(config);
+    if (h) done(hooksFile, "Merge Ahead's Codex hooks");
     if (a) done(config, `the ${MCP_NAME} MCP server`);
     if (b) done(notes, "the instruction to check files before editing");
-    if (!remove) console.log(dim("  Codex has no pre-edit hook here, so it checks when its instructions tell it to."));
+    if (!remove) {
+      console.log(dim("  PreToolUse:   each apply_patch is checked against the other worktrees; the agent is"));
+      console.log(dim("                told before it edits (Codex hooks cannot ask you yet)."));
+      console.log(dim("  SessionStart: each agent starts knowing what the others are changing."));
+      console.log(`  ${yellow("!")} Codex runs new hooks only once you trust them: start Codex and run ${bold("/hooks")}.`);
+    }
   }
 
   if (agent === "copilot") {
@@ -521,18 +531,21 @@ async function doctor() {
   if (worktrees.length) claudeFiles.push(join(worktrees[0].path, ".claude", "settings.local.json"));
   const claude = claudeFiles.find((f) => { try { return readFileSync(f, "utf8").includes("hooks/pre-edit.sh"); } catch { return false; } });
   const cursor = (() => { try { return readFileSync(join(cursorDir(), "hooks.json"), "utf8").includes("hooks/cursor/"); } catch { return false; } })();
-  const codex = (() => { try { return readFileSync(join(codexDir(), "config.toml"), "utf8").includes(MCP_NAME); } catch { return false; } })();
+  const codexHooksOn = (() => { try { return readFileSync(join(codexDir(), "hooks.json"), "utf8").includes("hooks/codex/"); } catch { return false; } })();
+  const codex = codexHooksOn || (() => { try { return readFileSync(join(codexDir(), "config.toml"), "utf8").includes(MCP_NAME); } catch { return false; } })();
   const copilot = existsSync(join(copilotDir(), "hooks", COPILOT_HOOK_FILE));
   if (claude) ok(`Claude Code hooks installed (${claude})`);
   if (cursor) ok(`Cursor hooks installed (${join(cursorDir(), "hooks.json")}); restart Cursor after installing`);
-  if (codex) ok(`Codex MCP server installed (${join(codexDir(), "config.toml")})`);
+  if (codexHooksOn) ok(`Codex hooks installed (${join(codexDir(), "hooks.json")}); trust them once with /hooks in Codex`);
+  else if (codex) ok(`Codex MCP server installed (${join(codexDir(), "config.toml")}); run ahead init --agent codex again to add the hooks`);
   if (copilot) ok(`Copilot hooks installed (${join(copilotDir(), "hooks", COPILOT_HOOK_FILE)}); start a new Copilot session after installing`);
   if (!claude && !cursor && !codex && !copilot) {
     problems++;
     bad("no agent is set up to receive warnings", "Run once: ahead init (Claude Code), or ahead init --agent cursor, codex or copilot");
   }
   const scripts = ["hooks/pre-edit.sh", "hooks/session-start.sh", "hooks/post-edit.sh", "hooks/cursor/pre-tool-use.sh", "hooks/cursor/session-start.sh",
-    "hooks/copilot/pre-tool-use.sh", "hooks/copilot/post-tool-use.sh", "hooks/copilot/session-start.sh"];
+    "hooks/copilot/pre-tool-use.sh", "hooks/copilot/post-tool-use.sh", "hooks/copilot/session-start.sh",
+    "hooks/codex/pre-tool-use.sh", "hooks/codex/session-start.sh"];
   const broken = scripts.filter((f) => !hookOk(join(ROOT, f)));
   if (broken.length) { problems++; bad(`hook scripts missing or not executable: ${broken.join(", ")}`, `chmod +x ${broken.map((f) => join(ROOT, f)).join(" ")}`); }
   else ok("hook scripts present and executable");

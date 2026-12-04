@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Codex hooks.** `ahead init --agent codex` now installs hooks before every
+  `apply_patch` and at session start, in `~/.codex/hooks.json`, beside your own. The
+  agent is told about another agent's work before it edits. Codex's hooks cannot ask
+  you yet, so an overlap is shown to you as a notice instead of a question. Run
+  `/hooks` in Codex once to trust them.
 - **GitHub Copilot**, in the Copilot CLI and the VS Code Agents window:
   `ahead init --agent copilot` installs hooks before and after every edit and at
   session start, the MCP server and a line in Copilot's instructions. An edit on

@@ -141,7 +141,7 @@ async function main() {
   } catch {
     return; // malformed input is not our problem to report
   }
-  // Cursor and Copilot arrive in Claude Code's shape. A Copilot patch over
+  // Cursor, Copilot and Codex arrive in Claude Code's shape. A patch over
   // several files is several edits, each checked.
   const agent = agentFrom();
   const original = payload;
@@ -156,12 +156,14 @@ async function main() {
   let ask = null;
   for (const edit of edits) ask = check(repo, state, edit, sections) || ask;
 
-  // Nobody to answer (Copilot without prompts): the overlap is a note instead.
-  if (ask && !canAsk(agent)) ask = null;
+  // Nobody to answer (Codex, Copilot without prompts): the overlap is a note
+  // for the agent instead, and a notice for the person where the agent shows one.
+  let notice = null;
+  if (ask && !canAsk(agent)) [notice, ask] = [ask, null];
   const context = sections.join("\n\n");
   // Copilot hears the context after the edit (hooks/post-edit.js).
   if (context && !contextBeforeEdit(agent)) hold(repo, callKey(original), context);
-  const out = renderPreEdit(agent, { context, ask });
+  const out = renderPreEdit(agent, { context, ask, notice });
   if (out) process.stdout.write(out);
 }
 

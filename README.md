@@ -70,7 +70,7 @@ Then, once, connect your coding agent:
 ahead init                    # Claude Code
 ahead init --agent cursor     # Cursor, now Grok Build
 ahead init --agent copilot    # GitHub Copilot (CLI and the VS Code Agents window)
-ahead init --agent codex      # Codex CLI
+ahead init --agent codex      # Codex (then /hooks in Codex to trust them)
 ```
 
 In your project, start Merge Ahead and leave it running while your agents work:
@@ -188,7 +188,7 @@ Data shapes, socket events and design notes: [docs/how-it-works.md](docs/how-it-
 | Claude Code | ✅ | ✅ | ✅ | ✅ | `ahead init` |
 | Cursor, now Grok Build | ✅ | ✅ | not enforced yet by Grok Build | ✅ | `ahead init --agent cursor` |
 | GitHub Copilot (CLI, VS Code Agents window) | ✅ | ✅ | ✅ | ✅ | `ahead init --agent copilot` |
-| Codex CLI | ✅ | through its instructions | | ✅ | `ahead init --agent codex` |
+| Codex | ✅ | ✅ | a notice (Codex hooks cannot ask yet) | ✅ | `ahead init --agent codex` |
 | Windsurf, Gemini CLI, any MCP client | ✅ | through its instructions | | ✅ | [docs/agents.md](docs/agents.md) |
 
 Merge Ahead only reads git, so it works whatever created the worktrees: Claude Code,

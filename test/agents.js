@@ -120,6 +120,25 @@ function cli(args, env = {}) {
   });
 }
 
+// OpenAI Codex: Claude Code's hook shape, edits as apply_patch with the patch
+// in tool_input.command (learn.chatgpt.com/docs/hooks).
+async function codexCase() {
+  const { normalizePreEdit, renderPreEdit, renderSessionStart, canAsk, contextBeforeEdit } = await import("../hooks/agents.js");
+  const patch = "*** Begin Patch\n*** Update File: src/auth.py\n@@\n def login(email):\n+    if not email:\n+        return None\n     user = find(email)\n*** End Patch\n";
+  const p = { session_id: "s", turn_id: "t", cwd: "/w", hook_event_name: "PreToolUse", model: "m", permission_mode: "default", tool_name: "apply_patch", tool_use_id: "u", tool_input: { command: patch } };
+  const [e] = [].concat(normalizePreEdit("codex", p));
+  assert(e.tool_name === "Edit" && e.tool_input.file_path === "/w/src/auth.py" && e.tool_input.old_string === "def login(email):\n    user = find(email)" && e.session_id === "s", "Codex's apply_patch (patch in tool_input.command, relative path) reads as an Edit");
+  assert(normalizePreEdit("codex", { ...p, tool_name: "Bash", tool_input: { command: "ls" } }) === null, "a Codex shell command is not an edit");
+  assert(normalizePreEdit("codex", { ...p, tool_name: "Bash", tool_input: { command: patch } }) === null, "a shell command that prints a patch is not an edit either");
+  assert(normalizePreEdit("codex", { ...p, tool_name: "Write", tool_input: { file_path: "/w/a.py", content: "x" } }).tool_name === "Write", "a Write-shaped input reads as a Write");
+  assert(!canAsk("codex") && contextBeforeEdit("codex"), "Codex: no question (its hooks cannot ask yet), and the note goes before the edit");
+  const hard = JSON.parse(renderPreEdit("codex", { context: "their diff", notice: "billing overlaps" }));
+  assert(hard.hookSpecificOutput.additionalContext === "their diff" && hard.hookSpecificOutput.hookEventName === "PreToolUse" && hard.systemMessage === "billing overlaps", "Codex output: the context for the model, and the reason shown to the person");
+  assert(!/permissionDecision|deny|"ask"|block/.test(JSON.stringify(hard)), "Codex output never carries a permission decision");
+  assert(JSON.parse(renderPreEdit("codex", { context: "note" })).systemMessage === undefined && renderPreEdit("codex", {}) === null, "Codex: a note is for the model only; nothing to say is no output");
+  assert(JSON.parse(renderSessionStart("codex", "brief")).hookSpecificOutput.additionalContext === "brief", "Codex's briefing uses hookSpecificOutput.additionalContext");
+}
+
 async function initCase() {
   // Cursor: keeps what is there, installs once however often it runs.
   mkdirSync(join(TMP, "cursor"), { recursive: true });
@@ -151,6 +170,25 @@ async function initCase() {
   cli(["init", "--agent", "codex", "--remove"]);
   assert(readFileSync(join(TMP, "codex/config.toml"), "utf8") === toml, "removing restores Codex's config exactly");
   assert(!existsSync(join(TMP, "codex/AGENTS.md")), "removing deletes an AGENTS.md that only held our block");
+  assert(!existsSync(join(TMP, "codex/hooks.json")), "removing deletes a Codex hooks.json that only held ours");
+
+  // Codex hooks: merged into the user's own ~/.codex/hooks.json, and out again.
+  const theirsCodex = { description: "mine", hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "check-bash.sh" }] }] } };
+  writeFileSync(join(TMP, "codex/hooks.json"), JSON.stringify(theirsCodex));
+  cli(["init", "--agent", "codex"]);
+  const rx = cli(["init", "--agent", "codex"]);
+  assert(rx.status === 0 && /\/hooks/.test(rx.stdout), "ahead init --agent codex succeeds twice, and says to trust the hooks with /hooks");
+  const ch2 = JSON.parse(readFileSync(join(TMP, "codex/hooks.json"), "utf8"));
+  const ours = ch2.hooks.PreToolUse.filter((g) => g.matcher === "apply_patch");
+  assert(ours.length === 1 && ch2.hooks.SessionStart.length === 1 && ch2.hooks.PreToolUse.some((g) => g.matcher === "Bash") && ch2.description === "mine", "Codex's PreToolUse (apply_patch) and SessionStart hooks are added once, beside the user's own");
+  assert(/hooks\/codex\/pre-tool-use\.sh' \|\| true$/.test(ours[0].hooks[0].command) && ours[0].hooks[0].timeout === 5, "each Codex hook runs our wrapper and ends in || true");
+  const { codexHooks } = await import("../bin/setup.js");
+  for (const g of Object.values(codexHooks({}, "/no/such/install").hooks).flat()) {
+    const r = spawnSync("bash", ["-c", g.hooks[0].command], { input: "{}", encoding: "utf8" });
+    assert(r.status === 0, "a Codex hook whose script is gone exits 0, never 2 (which would block the edit)");
+  }
+  cli(["init", "--agent", "codex", "--remove"]);
+  assert(JSON.stringify(JSON.parse(readFileSync(join(TMP, "codex/hooks.json"), "utf8"))) === JSON.stringify(theirsCodex), "removing restores the user's Codex hooks exactly");
 
   // Copilot: our own hook file, the MCP server in mcp-config.json, a block in
   // copilot-instructions.md. Everything else in ~/.copilot is left alone.
@@ -177,15 +215,16 @@ async function initCase() {
   assert(!existsSync(join(TMP, "copilot/hooks/merge-ahead.json")) && existsSync(join(TMP, "copilot/hooks/theirs.json")), "removing deletes our Copilot hook file and keeps theirs");
   assert(!JSON.parse(readFileSync(join(TMP, "copilot/mcp-config.json"), "utf8")).mcpServers["merge-ahead"] && !existsSync(join(TMP, "copilot/copilot-instructions.md")), "removing takes out the MCP server and the instructions");
 
-  // Copilot's wrappers exit 0 on anything, since Copilot denies the edit otherwise.
+  // Copilot's and Codex's wrappers exit 0 on anything: Copilot denies the edit
+  // on any other exit, Codex on exit 2.
   const gateCache = join(TMP, "gate-cache");
   mkdirSync(join(gateCache, "ahead/x"), { recursive: true });
   writeFileSync(join(gateCache, "ahead/x/state.json"), "{}");
   writeFileSync(join(gateCache, "ahead/x/pending.json"), "not json");
-  for (const script of ["pre-tool-use.sh", "post-tool-use.sh", "session-start.sh"]) {
+  for (const script of ["copilot/pre-tool-use.sh", "copilot/post-tool-use.sh", "copilot/session-start.sh", "codex/pre-tool-use.sh", "codex/session-start.sh"]) {
     for (const input of ["", "not json", "{\"toolName\":\"apply_patch\",\"toolArgs\":\"*** Begin Patch\\n*** Update File: /nope/a.py\\n*** End Patch\"}"]) {
-      const r = spawnSync("bash", [join(ROOT, "hooks/copilot", script)], { input, encoding: "utf8", env: { ...process.env, AHEAD_CACHE_DIR: gateCache } });
-      assert(r.status === 0 && r.stdout === "", `Copilot ${script} exits 0 and says nothing on ${input ? JSON.stringify(input.slice(0, 12)) : "empty input"}`);
+      const r = spawnSync("bash", [join(ROOT, "hooks", script)], { input, encoding: "utf8", env: { ...process.env, AHEAD_CACHE_DIR: gateCache } });
+      assert(r.status === 0 && r.stdout === "", `${script} exits 0 and says nothing on ${input ? JSON.stringify(input.slice(0, 12)) : "empty input"}`);
     }
   }
 
@@ -307,6 +346,7 @@ async function main() {
   try {
     await adapterCase();
     await copilotCase();
+    await codexCase();
     await initCase();
     await bitsCase();
     await crossFileCase();

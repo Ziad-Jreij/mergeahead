@@ -15,7 +15,7 @@ import { isAbsolute, resolve } from "path";
 import { createHash } from "crypto";
 import { isPatch, patchEdits } from "./patch.js";
 
-export const AGENTS = ["claude", "cursor", "copilot"];
+export const AGENTS = ["claude", "cursor", "copilot", "codex"];
 
 // AHEAD_AGENT is set by the wrappers in hooks/<agent>/. Without it, a hook
 // started by another program is still answered in that program's format:
@@ -127,6 +127,25 @@ function copilotPreEdit(p) {
   return edit ? { ...common, ...edit } : null;
 }
 
+// OpenAI Codex: Claude Code's hook shape (session_id, cwd, tool_name,
+// tool_input), but its agent edits files with apply_patch, whose patch text is
+// in tool_input.command (learn.chatgpt.com/docs/hooks). Paths in the patch may
+// be relative to the session's directory. Bash and every other tool: not an edit.
+function codexPreEdit(p) {
+  const tool = String(p.tool_name || "");
+  const input = p.tool_input;
+  const base = first(p.cwd, process.cwd());
+  const common = { hook_event_name: "PreToolUse", session_id: String(p.session_id || ""), cwd: base };
+  const text = typeof input === "string" ? input : first(input?.command, input?.patch, input?.input);
+  if (/^(apply_patch|Edit|Write)$/.test(tool) && isPatch(text)) {
+    const edits = patchEdits(text, base);
+    return edits.length ? edits.map((e) => ({ ...common, ...e })) : null;
+  }
+  if (!/^(Edit|Write|MultiEdit)$/.test(tool) || !input || typeof input !== "object") return null;
+  const edit = fromFields(input, base);
+  return edit ? { ...common, ...edit } : null;
+}
+
 // ------------------------------------------------------------------ in
 
 // Any agent's pre-edit hook input, as Claude Code's PreToolUse payload: one
@@ -135,6 +154,7 @@ function copilotPreEdit(p) {
 export function normalizePreEdit(agent, payload = {}) {
   if (agent === "cursor") return cursorPreEdit(payload);
   if (agent === "copilot") return copilotPreEdit(payload);
+  if (agent === "codex") return codexPreEdit(payload);
   return payload;
 }
 
@@ -157,9 +177,12 @@ export function contextBeforeEdit(agent) {
 // Is there a person to answer an "ask"? Copilot turns an "ask" into a denial
 // when nobody can answer it (autopilot, the cloud agent), and Merge Ahead never
 // denies. COPILOT_ALLOW_ALL=true is the documented way to run Copilot without
-// prompts, so then the overlap is a note instead of a question.
+// prompts, so then the overlap is a note instead of a question. Codex does not
+// support "ask" in a hook yet: it marks the hook failed and runs the tool, so
+// the overlap is told to the agent, and shown to the person as a notice.
 export function canAsk(agent, env = process.env) {
   if (agent === "copilot") return String(env.COPILOT_ALLOW_ALL || "").toLowerCase() !== "true";
+  if (agent === "codex") return false;
   return true;
 }
 
@@ -177,9 +200,20 @@ export function callKey(payload = {}) {
 // ------------------------------------------------------------------ out
 
 // The pre-edit verdict in the agent's own format. `context` is for the agent,
-// `ask` (a reason) when a human should decide. Returns a string, or null for
-// nothing to say.
-export function renderPreEdit(agent, { context, ask } = {}) {
+// `ask` (a reason) when a human should decide, `notice` the same reason when
+// the agent cannot ask (canAsk): shown to the person where the agent has a way
+// to show it. Returns a string, or null for nothing to say.
+export function renderPreEdit(agent, { context, ask, notice } = {}) {
+  if (agent === "codex") {
+    // additionalContext reaches the model before the edit; systemMessage is
+    // shown to the person. Never a permissionDecision: Codex has no "ask" yet,
+    // and Merge Ahead never denies.
+    if (!context && !notice) return null;
+    return JSON.stringify({
+      ...(notice ? { systemMessage: notice } : {}),
+      hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context || notice },
+    });
+  }
   if (!context && !ask) return null;
   if (agent === "copilot") {
     // Only the question goes out here; the context waits for postToolUse.

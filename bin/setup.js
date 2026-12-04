@@ -13,7 +13,7 @@ import { join } from "path";
 export const AGENTS = {
   claude: "Claude Code: hooks before every edit and at session start (asks you on an overlap)",
   cursor: "Cursor: hooks before every edit and at session start, plus the MCP tool",
-  codex: "Codex CLI: the MCP tool, and a line in ~/.codex/AGENTS.md telling it to use it",
+  codex: "Codex: hooks before every edit and at session start, plus the MCP tool and a line in ~/.codex/AGENTS.md",
   copilot: "GitHub Copilot (CLI and the VS Code Agents window): hooks before and after every edit and at session start, plus the MCP tool",
 };
 
@@ -95,6 +95,40 @@ export function copilotHooks(root) {
       postToolUse: [hook("post-tool-use.sh", { matcher: COPILOT_EDIT_TOOLS })],
     },
   };
+}
+
+// ------------------------------------------------------------------ Codex
+//
+// ~/.codex/hooks.json ($CODEX_HOME/hooks.json): Claude Code's layout, with
+// handlers { type, command, timeout } (learn.chatgpt.com/docs/hooks). It is
+// the user's file, shared with their own hooks, so ours are merged in and
+// taken out like Claude Code's. A PreToolUse matcher of apply_patch is how
+// Codex's agent edits files.
+//
+// Codex runs a hook only once the user has trusted it (/hooks in Codex), and
+// records that against the hook's hash: the same install writes the same
+// commands, so reinstalling does not ask for a new review.
+
+const isCodexHook = (h) => h && typeof h.command === "string" && /hooks\/codex\/(pre-tool-use|session-start)\.sh/.test(h.command);
+
+export function codexHooks(config = {}, root, { remove = false } = {}) {
+  const out = structuredClone(config);
+  const hooks = out.hooks || {};
+  for (const event of Object.keys(hooks)) {
+    hooks[event] = (hooks[event] || [])
+      .map((group) => ({ ...group, hooks: (group.hooks || []).filter((h) => !isCodexHook(h)) }))
+      .filter((group) => group.hooks.length);
+    if (!hooks[event].length) delete hooks[event];
+  }
+  if (!remove) {
+    // `|| true`: an install deleted without --remove fails open, as for Copilot.
+    const hook = (file) => ({ type: "command", command: `${shq(join(root, "hooks", "codex", file))} || true`, timeout: 5 });
+    (hooks.SessionStart ||= []).push({ hooks: [hook("session-start.sh")] });
+    (hooks.PreToolUse ||= []).push({ matcher: "apply_patch", hooks: [hook("pre-tool-use.sh")] });
+  }
+  if (Object.keys(hooks).length) out.hooks = hooks;
+  else delete out.hooks;
+  return out;
 }
 
 // ------------------------------------------------------------------ MCP, JSON style

@@ -41,7 +41,7 @@ auto-applies anything.
   coordination tool must never be why someone can't edit a file.
 - Merge Ahead writes only to its own places: `.git/ahead-*` (agent mode state and logs),
   `~/.cache/ahead/` (hook mirror), and an agent's own config via `ahead init [--agent]`
-  (Claude Code settings, `~/.cursor`, `~/.codex`, `~/.copilot`; with a backup, and `--remove`).
+  (Claude Code settings, `~/.cursor`, `~/.codex` including its `hooks.json`, `~/.copilot`; with a backup, and `--remove`).
 
 If a change gives Merge Ahead the ability to act, stop. That is the agent's job, driven by
 a human who chose to.
@@ -81,9 +81,9 @@ hooks/
   drift.js              agent mode: an edit on code that has changed on the main checkout
   post-edit.sh / .js    PostToolUse: hands over notes held for agents that can't read them before the edit
   pending.js            notes held between pre- and post-edit (in the mirror dir)
-  agents.js             per-agent input/output adapters (Claude Code, Cursor, Copilot; pure)
+  agents.js             per-agent input/output adapters (Claude Code, Cursor, Copilot, Codex; pure)
   patch.js              apply_patch text -> Claude-shaped edits (pure)
-  cursor/, copilot/     wrappers: set AHEAD_AGENT, call the shared scripts, always exit 0
+  cursor/, copilot/, codex/  wrappers: set AHEAD_AGENT, call the shared scripts, always exit 0
 dashboard/index.html    single-file UI, no build step
 test/e2e.js             team mode, server, contracts, hooks, MCP (offline)
 test/agent-mode.js      agent mode end to end with real worktrees (offline)

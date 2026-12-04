@@ -3,8 +3,9 @@
 How Merge Ahead reaches a coding agent. Two hooks read a local mirror that the
 connector keeps current. They never touch the network, and they stay silent in any
 repository where Merge Ahead isn't running. This page describes them in Claude Code;
-Cursor and GitHub Copilot run the same scripts through `hooks/cursor/` and
-`hooks/copilot/` (see [docs/agents.md](../docs/agents.md) for every agent).
+Cursor (Grok Build), GitHub Copilot and Codex run the same scripts through
+`hooks/cursor/`, `hooks/copilot/` and `hooks/codex/` (see
+[docs/agents.md](../docs/agents.md) for every agent).
 
 ## Install
 

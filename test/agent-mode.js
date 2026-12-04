@@ -370,6 +370,24 @@ async function aheadUpCase() {
     const cBrief = cursor("session-start.sh", { hook_event_name: "sessionStart", conversation_id: "c6", workspace_roots: [search] });
     assert(cBrief?.additional_context?.includes("`billing`"), "Cursor: a new session starts knowing what billing is changing");
 
+    // OpenAI Codex: hooks run in the session's directory, edits arrive as
+    // apply_patch with the patch (relative paths) in tool_input.command. It
+    // cannot ask: the agent is told before the edit, the person sees a notice.
+    const codex = (script, payload) => {
+      const res = execFileSync("bash", [join(ROOT, "hooks", "codex", script)], { cwd: search, input: JSON.stringify(payload), env: { ...env, PWD: search, AHEAD_GUARD: "" }, encoding: "utf8" });
+      return res.trim() ? JSON.parse(res) : null;
+    };
+    const xPatch = (id, body) => ({ session_id: id, turn_id: "t", cwd: search, hook_event_name: "PreToolUse", model: "m", permission_mode: "default", tool_name: "apply_patch", tool_use_id: id,
+      tool_input: { command: `*** Begin Patch\n*** Update File: src/auth.py\n${body}\n*** End Patch\n` } });
+    const xHard = codex("pre-tool-use.sh", xPatch("x1", "@@\n-def login(user, password):\n+def login(user, password, *, otp=None):\n     if not user:"));
+    assert(/billing/.test(xHard?.systemMessage || "") && /strict=False/.test(xHard?.hookSpecificOutput?.additionalContext || "") && !/permissionDecision/.test(JSON.stringify(xHard)),
+      "Codex: a patch on billing's lines tells the agent billing's diff before the edit, and shows the person a notice; no permission decision");
+    const xSoft = codex("pre-tool-use.sh", xPatch("x2", "@@\n def logout(user):\n-    user.session = None\n+    user.session = None\n+    user.token = None"));
+    assert(/different part of the file/.test(xSoft?.hookSpecificOutput?.additionalContext || "") && !xSoft.systemMessage, "Codex: an edit elsewhere in the file is a note for the agent only");
+    assert(codex("pre-tool-use.sh", { ...xPatch("x3", ""), tool_name: "Bash", tool_input: { command: "cat src/auth.py" } }) === null, "Codex: a shell command is not an edit");
+    const xBrief = codex("session-start.sh", { session_id: "x4", cwd: search, hook_event_name: "SessionStart", source: "startup", model: "m", permission_mode: "default" });
+    assert(/`billing`/.test(xBrief?.hookSpecificOutput?.additionalContext || ""), "Codex: a new session starts knowing what billing is changing");
+
     // A hook registered for Claude Code, started by Grok Build (formerly Cursor,
     // which runs ~/.claude/settings.json hooks) or by Copilot (a repository's
     // .claude/settings.json). With that program's own Merge Ahead hooks

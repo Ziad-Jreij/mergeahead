@@ -9,7 +9,7 @@ much of that reaches the agent *before* it edits:
 | [Claude Code](#claude-code) | ✅ hook | ✅ hook | ✅ | ✅ |
 | [Cursor, now Grok Build](#cursor-now-grok-build) | ✅ hook | ✅ hook | not enforced yet | ✅ |
 | [GitHub Copilot](#github-copilot) (CLI, VS Code Agents window) | ✅ hook | ✅ hook (the note arrives after the edit) | ✅ | ✅ |
-| [Codex CLI](#codex-cli) | | when told to (instructions) | | ✅ |
+| [Codex](#codex) | ✅ hook | ✅ hook | a notice (Codex hooks cannot ask yet) | ✅ |
 | [Windsurf, Gemini CLI, …](#other-agents) | | when told to | | ✅ |
 
 In every agent the strongest thing Merge Ahead does is hand a decision to you. It never
@@ -134,26 +134,44 @@ What reaches each agent depends on its harness:
 - **Claude**: runs on the Claude Agent SDK, which reads Claude Code's hook settings.
   Set up with `ahead init`, as for Claude Code. This harness has not been tested with
   Merge Ahead yet; if its hooks don't fire, `ahead debug on` shows what it sends.
-- **Codex**: as in [Codex CLI](#codex-cli): the MCP tool and instructions, no hooks.
+- **Codex**: as in [Codex](#codex), after `ahead init --agent codex`. Whether this
+  harness runs Codex's hooks has not been tested yet.
 
 When a session ends, VS Code removes its worktree folder but keeps the branch, so
 `ahead up` stops showing that work. Unmerged work on those branches can still collide
 with what the others are doing: check `git branch --no-merged` before starting new
 sessions on the same code.
 
-## Codex CLI
+## Codex
 
 ```bash
-ahead init --agent codex   # ~/.codex/config.toml and ~/.codex/AGENTS.md
+ahead init --agent codex   # ~/.codex/hooks.json, config.toml and AGENTS.md
 ```
 
-Adds the `merge-ahead` MCP server, and a short block to your personal `AGENTS.md`
-telling Codex to call `check_files` on the files it plans to edit. Codex has hooks, but
-Merge Ahead doesn't use them yet, so the check happens when Codex follows that
-instruction rather than on every edit.
+Then start Codex and run `/hooks` to trust the two new hooks: Codex runs a hook only
+after you have reviewed it. This installs (under `$CODEX_HOME` when that is set):
 
-Undo: `ahead init --agent codex --remove` (both blocks come out; files that only held
-them are deleted).
+- a **PreToolUse** hook on `apply_patch`, how Codex's agent edits files, with the same
+  checks as in Claude Code. The note reaches the agent before the edit
+  (`additionalContext`), so it can work around the other agent's lines;
+- a **SessionStart** hook with the briefing;
+- the **MCP server** `merge-ahead` in `config.toml`, and a short block in your personal
+  `AGENTS.md` telling Codex to call `check_files` before editing.
+
+Your own hooks in `hooks.json` are kept. Things to know:
+
+- **No question yet.** Codex's hooks cannot hand a decision to you: its documentation
+  says an "ask" is not supported yet, and the edit goes ahead. So an overlapping edit is
+  told to the agent before it happens, with the other agent's diff, and shown to you as
+  a notice (`systemMessage`). Merge Ahead never blocks the edit.
+- **Trust.** Codex records your trust against each hook's exact definition. Running
+  `ahead init --agent codex` again writes the same hooks, so they stay trusted; a new
+  version of Merge Ahead that changes them asks for a new review.
+- **Codex worktrees.** Codex's own worktrees have no branch until you create one
+  (detached HEAD), so `ahead up` names them after their folder.
+
+Undo: `ahead init --agent codex --remove` (our hooks and both blocks come out; files
+that only held them are deleted).
 
 ## Other agents
 
@@ -237,10 +255,12 @@ you're done. If an agent sends a shape the adapter doesn't read, an issue with o
    `contextBeforeEdit` and add a post-edit hook, as for Copilot.
 2. **Wrappers** in `hooks/<agent>/` that set `AHEAD_AGENT` and call the shared
    `pre-edit.sh` / `session-start.sh` (and `post-edit.sh`). They must exit 0 whatever
-   happens: some agents treat a failing hook as a refusal. Edits sent as patch text
+   happens: some agents treat a failing hook as a refusal. If the agent cannot ask a
+   person, say so in `canAsk`: the reason then goes to the agent, and to the person as
+   a notice where the agent can show one (Codex's `systemMessage`). Edits sent as patch text
    can go through [`hooks/patch.js`](../hooks/patch.js).
 3. **Installer** in [`bin/setup.js`](../bin/setup.js): a pure function from the
    agent's config to the new config, idempotent, with a removal that restores the
    original exactly; wire it into `ahead init --agent` in `bin/ahead.js`.
 4. **Tests**: input/output shapes in `test/agents.js`, and a real hook run against
-   `ahead up` in `test/agent-mode.js` (see the Cursor and Copilot checks there).
+   `ahead up` in `test/agent-mode.js` (see the Cursor, Copilot and Codex checks there).
