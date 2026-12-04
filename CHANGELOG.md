@@ -12,6 +12,11 @@
   file (`[tui]`, and the trust of each hook when you use `/hooks`), so they ended up
   inside the block Merge Ahead used to write there, and `--remove` would have deleted
   them. Run `ahead init --agent codex` again to rewrite an existing install.
+- An "in use" file is no longer read as off limits. In a live test Codex refused to add
+  a comment to a file another agent had touched elsewhere. The MCP answer and the
+  line `ahead init --agent` adds to an agent's instructions now say it can still edit
+  the file away from the other agent's lines. The overlap message now reads "If both
+  land, git will report a merge conflict", which fits both a question and a notice.
 - **GitHub Copilot**, in the Copilot CLI and the VS Code Agents window:
   `ahead init --agent copilot` installs hooks before and after every edit and at
   session start, the MCP server and a line in Copilot's instructions. An edit on

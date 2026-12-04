@@ -215,8 +215,8 @@ instructions:
 
 > When the `merge-ahead` MCP server is available, call its `check_files` tool with the
 > files you plan to edit before you start a change. A file reported "in use" has
-> changes in progress from another agent: avoid their lines, or tell the user before
-> changing them.
+> changes in progress from another agent. You can still edit it: keep to other lines,
+> and tell the user before changing theirs.
 
 ### The MCP tools
 

@@ -114,7 +114,7 @@ Merge Ahead is watching 4 worktrees of acme-shop.
 **When `ratelimit` goes to edit `login()`, Claude Code pauses and asks you:**
 
 > Merge Ahead: agent "sso" has changes in progress in src/auth.py at lines 5–13, and this
-> edit overlaps them. Allowing both means a merge conflict later.
+> edit overlaps them. If both land, git will report a merge conflict.
 
 **At the same moment, the agent is shown what `sso` changed,** so it can adapt instead
 of guessing:

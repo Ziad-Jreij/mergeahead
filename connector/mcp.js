@@ -280,7 +280,7 @@ server.registerTool(
     return text({
       me: asWho,
       results,
-      note: "Merge Ahead is read-only. 'in use': another agent has work in progress in the file (not merged yet); avoid their lines, or tell the user before changing them. " +
+      note: "Merge Ahead is read-only. 'in use': another agent has work in progress in the file (not merged yet). You can still edit it: keep to other lines, and tell the user before changing theirs. " +
         "'check': the file changed on the main branch since your branch started (rebase first), or it uses a function or field someone is changing (write against the new version).",
     });
   }

@@ -99,7 +99,7 @@ rewritten. The pre-edit hook returns `permissionDecision: "ask"`, so Claude Code
 pauses and shows you:
 
 > Merge Ahead: agent "sso" has changes in progress in src/auth.py at lines 5–13, and this
-> edit overlaps them. Allowing both means a merge conflict later.
+> edit overlaps them. If both land, git will report a merge conflict.
 
 The agent gets `sso`'s actual change at the same moment, so whichever way you answer
 it knows what it is working around:
@@ -189,7 +189,7 @@ an agent can ask about every file it intends to touch before it starts. This is
         "diffExcerpt": "@@ -4,0 +5 @@ from .orders import Order …" }] },
     { "file": "src/ratelimit.py", "status": "clear", "others": [] }
   ],
-  "note": "Merge Ahead is read-only. 'in use' means another agent's work in progress (not merged yet): avoid their lines, or tell the user before changing them."
+  "note": "Merge Ahead is read-only. 'in use': another agent has work in progress in the file (not merged yet). You can still edit it: keep to other lines, and tell the user before changing theirs."
 }
 ```
 

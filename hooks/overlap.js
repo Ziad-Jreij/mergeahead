@@ -293,7 +293,7 @@ export function renderOverlap(ov) {
     const at = span ? ` at ${span}` : "";
     reason =
       `Merge Ahead: ${who.length > 1 ? "agents" : "agent"} ${names} ${who.length > 1 ? "have" : "has"} changes in progress in ${ov.file}${at}, and this edit overlaps them. ` +
-      `Allowing both means a merge conflict later.`;
+      `If both land, git will report a merge conflict.`;
   }
   return { context, reason };
 }
