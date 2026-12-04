@@ -371,6 +371,7 @@ function init(flags) {
     if (b) done(mcpFile, `the ${MCP_NAME} MCP server`);
     if (!remove) {
       console.log(dim("  preToolUse:   each file write is checked against the other worktrees."));
+      console.log(dim("  postToolUse:  the note for the agent arrives right after its edit."));
       console.log(dim("  sessionStart: each agent starts knowing what the others are changing."));
       console.log(dim("  Restart Grok Build (Cursor) to load them. To see what it sends: ahead debug on"));
     }
