@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Docs: Windsurf is now Devin Desktop, and Gemini CLI's free and Google AI Pro/Ultra
+  users moved to Antigravity CLI. [docs/agents.md](docs/agents.md#other-agents) gives
+  their MCP configuration paths. Neither has Merge Ahead hooks yet.
+
 - **Codex hooks.** `ahead init --agent codex` now installs hooks before every
   `apply_patch` and at session start, in `~/.codex/hooks.json`, beside your own. The
   agent is told about another agent's work before it edits. Codex's hooks cannot ask

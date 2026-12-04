@@ -90,8 +90,9 @@ Run through this before starting new work:
   workflows.
 - **Claude models:** the defaults in [server/model.js](server/model.js). Check current
   model IDs against Anthropic's documentation (see CLAUDE.md).
-- **Agent formats:** Claude Code, Cursor and Codex change their hook and configuration
-  formats. Check [docs/agents.md](docs/agents.md) against their current docs, and run
+- **Agent formats:** Claude Code, Grok Build (formerly Cursor), GitHub Copilot and Codex
+  change their hook and configuration formats, and agents get renamed. Check
+  [docs/agents.md](docs/agents.md) against their current docs, and run
   `npm run test:agents`.
 - **npm:** `npm whoami` and `npm profile get`, to confirm the login and that 2FA is
   still on for both login and publishing.

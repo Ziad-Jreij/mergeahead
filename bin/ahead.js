@@ -64,7 +64,7 @@ ${bold("Agent mode")} (one machine, several agents in git worktrees)
       --agent copilot: GitHub Copilot's hooks and MCP server (~/.copilot), for
                        Copilot CLI and the VS Code Agents window.
       --project: Claude Code only, this repo's .claude/settings.local.json.
-      Other agents (Windsurf, Gemini CLI...): docs/agents.md
+      Other agents (Devin Desktop, Antigravity CLI...): docs/agents.md
   ahead mcp [--cwd <dir>]
       MCP server for an agent (check_files and more). For Claude Code:
       claude mcp add --scope user merge-ahead -- node ${join(ROOT, "bin", "ahead.js")} mcp

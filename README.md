@@ -14,7 +14,7 @@
 </p>
 
 Merge Ahead is a free, open-source (MIT) command-line tool for developers who run several
-AI coding agents at once. While Claude Code, Cursor or Codex agents work in separate git
+AI coding agents at once. While Claude Code, Cursor, Copilot or Codex agents work in separate git
 worktrees, it warns each agent when another is changing the same code, so merge conflicts
 are caught before anything is committed.
 
@@ -189,7 +189,7 @@ Data shapes, socket events and design notes: [docs/how-it-works.md](docs/how-it-
 | Cursor, now Grok Build | ✅ | ✅ | not enforced yet by Grok Build | ✅ | `ahead init --agent cursor` |
 | GitHub Copilot (CLI, VS Code Agents window) | ✅ | ✅ | ✅ | ✅ | `ahead init --agent copilot` |
 | Codex | ✅ | ✅ | a notice (Codex hooks cannot ask yet) | ✅ | `ahead init --agent codex` |
-| Windsurf, Gemini CLI, any MCP client | ✅ | through its instructions | | ✅ | [docs/agents.md](docs/agents.md) |
+| Devin Desktop (formerly Windsurf), Antigravity CLI, any MCP client | ✅ | through its instructions | | ✅ | [docs/agents.md](docs/agents.md#other-agents) |
 
 Merge Ahead only reads git, so it works whatever created the worktrees: Claude Code,
 Cursor, the VS Code Agents window, Conductor or plain `git worktree`. What each agent can and cannot do is
@@ -281,6 +281,12 @@ Yes. `ahead up` sees the Agents window's worktrees like any others, and
 hooks cannot pass a note to the agent before an edit, so notes arrive right after it;
 an overlap still asks you first
 ([docs/agents.md](docs/agents.md#github-copilot)).
+
+**Does it work with Devin Desktop (formerly Windsurf) or Antigravity CLI?**
+Through MCP, yes: register `ahead mcp` and tell the agent to call `check_files` before
+it edits. The dashboard and the terminal feed see their worktrees like any others.
+Merge Ahead does not install hooks for them yet, so there is no automatic check before
+each edit ([docs/agents.md](docs/agents.md#other-agents)).
 
 **Does Merge Ahead send my code anywhere?**
 No. Everything runs on `127.0.0.1`. Diffs leave your machine only if you set

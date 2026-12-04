@@ -139,12 +139,15 @@ which is nearly always. Only on a match does it start Node (`pre-edit.js`):
 
 **`hooks/session-start.sh`** injects a briefing of what the other agents are changing.
 
-**Other agents** call the same scripts through a wrapper (`hooks/cursor/`) that sets
-`AHEAD_AGENT`. [`hooks/agents.js`](../hooks/agents.js) translates that agent's input
-into the shape above and the verdict back into its format: for Cursor, `permission`
-with `agent_message` and `user_message`. See [agents.md](agents.md).
+**Other agents** call the same scripts through wrappers (`hooks/cursor/`,
+`hooks/copilot/`, `hooks/codex/`) that set `AHEAD_AGENT`.
+[`hooks/agents.js`](../hooks/agents.js) translates that agent's input into the shape
+above and the verdict back into its format: for Cursor, `permission` with
+`agent_message` and `user_message`; for Copilot, `permissionDecision` before the edit
+and the note after it (`hooks/post-edit.sh`); for Codex, `additionalContext` and a
+`systemMessage`. See [agents.md](agents.md).
 
-Both hooks exit 0 on every path, including errors. A coordination tool must never be
+Every hook exits 0 on every path, including errors. A coordination tool must never be
 the reason someone can't edit their own file.
 
 ### `ahead up` (`bin/ahead.js`)
@@ -234,5 +237,5 @@ participants with the same name merge into one, so `ahead up` makes names unique
 | Server state (tasks, chat) | `.git/ahead-state.json` in agent mode; `.ahead-state.json` next to the server in team mode |
 | `ahead up` logs | `.git/ahead-logs/<worktree>.log` |
 | Hook mirror and local log | `~/.cache/ahead/` (`AHEAD_CACHE_DIR` / `XDG_CACHE_HOME` respected) |
-| Hooks and MCP config | each agent's own config, only via `ahead init [--agent …]` (backup kept as `*.ahead-backup`): `~/.claude/settings.json`, `~/.cursor/hooks.json` + `mcp.json`, `~/.codex/config.toml` + `AGENTS.md` |
+| Hooks and MCP config | each agent's own config, only via `ahead init [--agent …]` (backup kept as `*.ahead-backup`): `~/.claude/settings.json`, `~/.cursor/hooks.json` + `mcp.json`, `~/.copilot/hooks/merge-ahead.json` + `mcp-config.json` + `copilot-instructions.md`, `~/.codex/hooks.json` + `config.toml` + `AGENTS.md` |
 | Your working tree | nothing, ever |

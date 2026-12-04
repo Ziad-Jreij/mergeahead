@@ -10,7 +10,7 @@ much of that reaches the agent *before* it edits:
 | [Cursor, now Grok Build](#cursor-now-grok-build) | ✅ hook | ✅ hook | not enforced yet | ✅ |
 | [GitHub Copilot](#github-copilot) (CLI, VS Code Agents window) | ✅ hook | ✅ hook (the note arrives after the edit) | ✅ | ✅ |
 | [Codex](#codex) | ✅ hook | ✅ hook | a notice (Codex hooks cannot ask yet) | ✅ |
-| [Windsurf, Gemini CLI, …](#other-agents) | | when told to | | ✅ |
+| [Devin Desktop (formerly Windsurf), Antigravity CLI, …](#other-agents) | | when told to | | ✅ |
 
 In every agent the strongest thing Merge Ahead does is hand a decision to you. It never
 blocks an edit.
@@ -192,8 +192,11 @@ the project when the agent starts MCP servers somewhere else:
 }
 ```
 
-**Windsurf**, in `~/.codeium/windsurf/mcp_config.json`, and **Gemini CLI**, in
-`~/.gemini/settings.json`:
+**Devin Desktop** (formerly Windsurf), in `~/.config/devin/mcp_config.json` or a
+project's `.devin/mcp_config.json`. **Antigravity CLI**, in
+`~/.gemini/config/mcp_config.json` or a project's `.agents/mcp_config.json`.
+**Gemini CLI** (free and Google AI Pro/Ultra accounts moved to Antigravity CLI in June
+2026), in `~/.gemini/settings.json`:
 
 ```json
 {
@@ -206,12 +209,18 @@ the project when the agent starts MCP servers somewhere else:
 }
 ```
 
+These paths are from each agent's documentation. Merge Ahead has not been tested with
+these agents yet. Devin Desktop also runs the Claude Code hooks in
+`~/.claude/settings.json` by default, but its file tools have other names (`write`,
+`edit`, `apply_patch`), and whether `ahead init`'s hooks fire there is not known yet.
+
 **Anything else:** `ahead mcp [--cwd <project>]` over stdio (with `ahead` installed by
 `npm install -g mergeahead`; if your client does not see your PATH, use the full path
 that `which ahead` prints).
 
 Then tell the agent to use it, in the repository's `AGENTS.md` or the agent's own
-instructions:
+instructions (`~/.config/devin/AGENTS.md` for Devin Desktop, `~/.gemini/GEMINI.md` for
+Antigravity CLI and Gemini CLI):
 
 > When the `merge-ahead` MCP server is available, call its `check_files` tool with the
 > files you plan to edit before you start a change. A file reported "in use" has

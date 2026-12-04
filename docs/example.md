@@ -207,5 +207,5 @@ ahead demo ~/somewhere --setup-only   # only build it
 ```
 
 Then open one of the worktrees (`/tmp/ahead-demo/acme-shop/.claude/worktrees/ratelimit`)
-in Claude Code or Cursor, with `ahead init` done, and ask the agent to change `login()`
+in Claude Code (after `ahead init`) or another [supported agent](agents.md), and ask it to change `login()`
 to see the hooks from inside a real session.

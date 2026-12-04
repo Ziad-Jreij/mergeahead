@@ -133,8 +133,8 @@ export function codexHooks(config = {}, root, { remove = false } = {}) {
 
 // ------------------------------------------------------------------ MCP, JSON style
 //
-// { mcpServers: { name: { command, args } } } - Cursor, Windsurf, Gemini CLI,
-// Claude Desktop all read this shape.
+// { mcpServers: { name: { command, args } } } - Cursor, Devin Desktop,
+// Antigravity CLI, Gemini CLI and Claude Desktop all read this shape.
 
 export const MCP_NAME = "merge-ahead";
 
