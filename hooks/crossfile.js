@@ -18,7 +18,7 @@ const MAX_SHOWN = 3;
 
 // state   - the local mirror (connector/mirror.js project(): `symbols`)
 // payload - PreToolUse input in Claude Code's shape (hooks/agents.js)
-// text    - what the edit writes and replaces (pre-edit.js textOf)
+// text    - what the edit writes (evaluate.js newTextOf)
 export function findUses(state, payload, text, { canon = canonicalPath } = {}) {
   if (!state || state.mode !== "agents" || !text) return [];
   const symbols = Array.isArray(state.symbols) ? state.symbols : [];

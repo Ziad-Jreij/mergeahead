@@ -387,16 +387,29 @@ async function evaluateCase() {
   const hard = run(state, edit("/w/search/src/auth.py", "def login(u):"), { read });
   assert(hard.action === "ask" && hard.findings.map((f) => f.kind).join() === "overlap,drift", "an edit on another agent's lines that also changed on main asks, with both findings in order");
   assert(hard.findings[0].severity === "hard" && hard.findings[0].with.join() === "billing" && hard.findings[0].file === "src/auth.py", "a finding names its file and who else is involved");
-  assert(/"billing"/.test(hard.messages.user) && !/main branch/.test(hard.messages.user), "the first question wins: the other agent before the main branch");
+  assert(hard.findings[1].severity === "hard" && hard.findings[1].question && /"billing"/.test(hard.messages.user) && !/main branch/.test(hard.messages.user), "the first question wins: the other agent before the main branch, though both ask");
   assert(hard.messages.agent.includes("strict=False") && hard.messages.agent.includes("main branch"), "the agent's note carries every finding");
   const warn = run(state, edit("/w/search/src/auth.py", "def login(u):"), { guard: "warn", read });
-  assert(warn.action === "note" && warn.messages.user === null && warn.findings.length === 2, "AHEAD_GUARD=warn keeps the findings and drops the question");
-  assert(run(state, edit("/w/search/src/auth.py", "def login(u):"), { guard: "off", read }).action === "none", "AHEAD_GUARD=off turns off the checks between worktrees");
+  assert(warn.action === "note" && warn.messages.user === null && warn.findings.length === 2, "guard warn keeps the findings and drops the question");
+  assert(run(state, edit("/w/search/src/auth.py", "def login(u):"), { guard: "off", read }).action === "none", "guard off turns off the checks between worktrees");
+  assert(run(state, edit("/w/search/src/auth.py", "def login(u):"), { guard: "WARN", read }).action === "note", "the guard mode is read in any case, as AHEAD_GUARD is");
   assert(run(state, edit("/w/search/src/auth.py", "def login(u):"), { guard: "deny", read }).action === "ask", "an unknown guard mode is treated as ask");
+  assert(run(state, null, { read }).action === "none", "no edit means no verdict to give");
   const soft = run(state, edit("/w/search/src/auth.py", "def logout(u):"), { read });
-  assert(soft.action === "note" && soft.findings.every((f) => f.severity === "soft"), "different lines are a note, never a question");
+  assert(soft.action === "note" && soft.messages.user === null && soft.findings.length === 2 && soft.findings.every((f) => f.severity === "soft" && !f.question), "different lines are a note, never a question");
+  const onlyMain = run({ ...state, files: [] }, edit("/w/search/src/auth.py", "def login(u):"), { read });
+  assert(onlyMain.action === "ask" && onlyMain.findings.map((f) => f.kind).join() === "drift" && /main branch/.test(onlyMain.messages.user), "with no other agent in the file, the main branch's question is the one asked");
   const uses = run(state, edit("/w/search/src/api.py", "x", "charge(10)"), { read });
   assert(uses.action === "note" && uses.findings[0].kind === "crossfile" && uses.findings[0].with.join() === "billing", "a use of code another agent is changing is a crossfile note");
+  const notebook = run(state, { session_id: "s", tool_name: "NotebookEdit", tool_input: { notebook_path: "/w/search/nb.ipynb", new_source: "charge(10)" } }, { read });
+  assert(notebook.findings[0]?.kind === "crossfile" && notebook.findings[0].file === "/w/search/nb.ipynb", "a notebook edit's finding names the notebook, not an empty path");
+
+  const contract = { symbol: "Session.user", kind: "removed", file: "src/session.py", breaking: true, branch: "alice/sso", username: "alice", durability: "pushed" };
+  const team = { ...state, contracts: [contract] };
+  const both = run(team, edit("/w/search/src/auth.py", "def login(u):", "return Session.user"), { read });
+  assert(both.findings.map((f) => f.kind).join() === "contract,overlap,drift" && both.findings[0].with.join() === "alice" && both.findings[0].severity === "soft" && !both.findings[0].question, "a contract in flight comes first, as a note");
+  const off = run(team, edit("/w/search/src/auth.py", "def login(u):", "return Session.user"), { guard: "off", read });
+  assert(off.action === "note" && off.findings.map((f) => f.kind).join() === "contract", "guard off keeps the contract check, which is not about worktrees");
   assert(seen.every((a) => ["none", "note", "ask"].includes(a)), "a verdict is only ever none, note or ask");
 }
 

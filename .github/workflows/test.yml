@@ -56,7 +56,7 @@ jobs:
       # The read-only boundary is the product's security story and a one-line
       # answer in an enterprise security review. It is worth failing the build
       # over, not just documenting.
-      - name: Assert the advisor cannot act
+      - name: Assert the advisor, contracts and evaluate modules cannot act
         run: |
           if grep -nE "^\s*import .*(child_process|[\"']fs[\"']|node:fs)" \
                server/advisor.js server/contracts.js hooks/evaluate.js; then

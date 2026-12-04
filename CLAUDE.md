@@ -32,7 +32,8 @@ auto-applies anything.
 
 - The server-side advisor (`server/advisor.js`) and contract extraction
   (`server/contracts.js`) receive state and return text. They import no `fs`, no
-  `child_process`, no git. CI fails the build if they do.
+  `child_process`, no git. CI fails the build if they do, and the same check covers
+  `hooks/evaluate.js`, which decides what a hook says.
 - Connectors only run reading git commands (`diff`, `ls-files`, `rev-parse`,
   `worktree list`, `merge-base`, `branch --merged`, `config --get`).
 - Hooks may return context for the agent, and at most "ask" (`permissionDecision` in
@@ -76,7 +77,7 @@ connector/
   mcp.js                stdio MCP server for an agent (read-only viewer)
 hooks/
   pre-edit.sh / .js     PreToolUse: shell gate, Node slow path
-  evaluate.js           every check for one edit, as a verdict: none, note or ask (pure apart from reading the edited file)
+  evaluate.js           every check for one edit, as a verdict: none, note or ask (pure apart from reading the edited file and resolving symlinks)
   host.sh               which program started a Claude Code hook; silent if its own hooks answer
   overlap.js            agent-mode guard logic (pure apart from reading the edited file)
   session-start.sh/.js  SessionStart briefing

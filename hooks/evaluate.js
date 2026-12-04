@@ -6,8 +6,10 @@
 // session (seen.json), and the event log. That way a later `ahead check` or a
 // library gives the same answer the hooks give.
 //
-// It reads files only through the `read` it is given (the edited file, to see
-// which lines really change). No environment, no writes.
+// It reads the edited file (to see which lines really change) and resolves
+// symlinks in its path, through the `read` and `canon` it is given or, when
+// they are left out, the checks' own defaults (readFileSync, realpath). It
+// reads no environment and writes nothing.
 //
 // Read-only by construction: an action is "none", "note" or "ask". There is no
 // value for deny or allow, so no caller can be handed one.
@@ -87,7 +89,7 @@ const names = (rows) => [...new Set(rows.map((r) => r.username).filter(Boolean))
 //   state - the local mirror (connector/mirror.js project())
 //   edit  - one edit in Claude Code's shape, as hooks/agents.js normalizePreEdit
 //           returns it: { tool_name, tool_input, session_id?, cwd? }
-//   guard - "ask", "warn" or "off" (see GUARD_MODES)
+//   guard - "ask", "warn" or "off" (see GUARD_MODES), any case; anything else is "ask"
 //   read, canon - file reader and symlink resolver, passed to the checks
 //
 // Returns { action, findings, messages }. Each finding has kind, severity,
@@ -97,7 +99,8 @@ const names = (rows) => [...new Set(rows.map((r) => r.username).filter(Boolean))
 // (hits, overlap, drift, uses) for callers that log or deduplicate.
 // Findings come in a fixed order: contract, overlap, drift, crossfile.
 export function evaluateEdit(state, edit, { guard = "ask", read, canon } = {}) {
-  const mode = GUARD_MODES.includes(guard) ? guard : "ask";
+  const g = String(guard).toLowerCase();
+  const mode = GUARD_MODES.includes(g) ? g : "ask";
   const findings = [];
   if (!state || !edit) return verdict(findings, mode);
   const toolName = edit.tool_name || "";
@@ -105,7 +108,7 @@ export function evaluateEdit(state, edit, { guard = "ask", read, canon } = {}) {
   const path = String(input.file_path || input.notebook_path || "");
 
   // 1. Contracts in flight on other branches (team mode's catch). Never a
-  // question, and never turned off by AHEAD_GUARD, which is about worktrees.
+  // question, and never turned off by the guard mode, which is about worktrees.
   const text = textOf(toolName, input);
   if (text && state.contracts && state.contracts.length) {
     const registry = fromEntries(state.contracts);
