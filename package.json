@@ -1,7 +1,7 @@
 {
   "name": "mergeahead",
   "version": "0.1.0",
-  "description": "Catch overlapping edits and cross-file breaks between parallel coding agents before they commit. A live, read-only radar for git worktrees: Claude Code, Cursor, Codex and any MCP agent.",
+  "description": "Detect merge conflicts between parallel AI coding agents (Claude Code, Cursor, Codex) in git worktrees before they commit. Local, read-only, with an MCP server.",
   "keywords": [
     "claude-code",
     "cursor",
@@ -9,11 +9,20 @@
     "coding-agents",
     "ai-agents",
     "parallel-agents",
+    "multi-agent",
+    "agentic-coding",
+    "ai-coding",
     "git",
+    "git-worktree",
     "worktree",
     "merge-conflicts",
+    "conflict-detection",
+    "claude-code-hooks",
+    "cursor-hooks",
     "mcp",
-    "developer-tools"
+    "mcp-server",
+    "developer-tools",
+    "cli"
   ],
   "homepage": "https://github.com/Ziad-Jreij/mergeahead#readme",
   "bugs": {
@@ -24,7 +33,10 @@
     "url": "git+https://github.com/Ziad-Jreij/mergeahead.git"
   },
   "license": "MIT",
-  "author": "Ziad Jreij",
+  "author": {
+    "name": "Ziad Jreij",
+    "url": "https://github.com/Ziad-Jreij"
+  },
   "type": "module",
   "bin": {
     "ahead": "bin/ahead.js",

@@ -13,6 +13,11 @@
   <img alt="Node 20+" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg">
 </p>
 
+Merge Ahead is a free, open-source (MIT) command-line tool for developers who run several
+AI coding agents at once. While Claude Code, Cursor or Codex agents work in separate git
+worktrees, it warns each agent when another is changing the same code, so merge conflicts
+are caught before anything is committed.
+
 ![Three agents in separate worktrees. Two edit login() and the overlap is marked before either commits; one calls login() from another file and is warned; after one branch is merged, the other is shown to be behind main.](docs/images/demo.gif)
 
 ## Why
@@ -189,21 +194,17 @@ described in [docs/agents.md](docs/agents.md).
 
 ## How it compares
 
-- **Worktree managers** (Conductor, Claude Squad, Vibe Kanban, Crystal) create and run
-  agents in separate worktrees. Conflicts still appear when you merge. Merge Ahead runs
-  alongside any of them.
-- **[clash](https://github.com/clash-sh/clash)** also checks before each edit in Claude
-  Code. It asks whenever another worktree has uncommitted changes to the file, and it
-  simulates merges of the worktrees' committed branches. Merge Ahead compares lines, so
-  an edit elsewhere in the file is a note rather than a question; it shows the agent
-  the other agent's diff; and it flags cross-file breaks. Both see work that is
-  committed on a branch but not merged yet, and both notice when the main branch has
-  moved under an agent.
-- **[foremerge](https://github.com/naw103/foremerge)** and
-  **[mcp_agent_mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust)** have
-  agents declare their intent or reserve files through MCP before they work. Merge
-  Ahead reads the changes agents actually make, so an agent that skips a step is still
-  covered.
+| Tool | How it works | Before an agent edits | Cross-file breaks |
+|---|---|---|---|
+| **Merge Ahead** | Reads every worktree's changes, committed or not, until they are merged | Compares lines: a note when another agent changed the same file, a question for you when the lines overlap, and the other agent's diff either way | Flagged |
+| **Worktree managers** (Conductor, Claude Squad, Vibe Kanban, Crystal) | Create and run agents in separate worktrees | No check; conflicts appear when you merge | Not flagged |
+| **[clash](https://github.com/clash-sh/clash)** | Checks the other worktrees before each edit in Claude Code, and simulates merges of their committed branches | Asks whenever another worktree has uncommitted changes to the file | Not flagged |
+| **[foremerge](https://github.com/naw103/foremerge)**, **[mcp_agent_mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust)** | Agents declare their intent or reserve files through MCP before they work | Depends on each agent declaring its work | Not flagged |
+
+Merge Ahead runs alongside any worktree manager. Like clash, it sees work that is
+committed on a branch but not merged yet, and notices when the main branch has moved
+under an agent. Unlike the MCP tools, it reads the changes agents actually make, so an
+agent that skips a step is still covered.
 
 ## Configuration
 
@@ -236,6 +237,16 @@ The threat model and how to report a vulnerability are in [SECURITY.md](SECURITY
 
 ## FAQ
 
+**How do I run several Claude Code agents in parallel without merge conflicts?**
+Give each agent its own worktree (`claude -w <name>`) and run `ahead up` in the
+repository. Each agent is warned before it edits code another agent is changing, and you
+are asked when two edits would conflict.
+
+**Do git worktrees prevent merge conflicts?**
+No. Worktrees keep each agent's files apart while they work, but two branches that change
+the same lines still conflict when you merge them. Merge Ahead shows that overlap while
+the agents are still working.
+
 **Git already reports conflicts. Why use this?**
 Git reports them at merge time, after both agents have finished and spent their tokens.
 Merge Ahead tells the agent while it can still choose a different approach. It also
@@ -260,6 +271,13 @@ Yes. `ahead init --agent cursor` installs Cursor's hooks and the MCP server. Cur
 hook format is less documented than Claude Code's, so if your version behaves
 differently, `ahead debug on` records exactly what it sends
 ([docs/agents.md](docs/agents.md#checking-what-your-agent-sends)).
+
+**Does Merge Ahead send my code anywhere?**
+No. Everything runs on `127.0.0.1`. Diffs leave your machine only if you set
+`ANTHROPIC_API_KEY`, and files that hold secrets never share their content.
+
+**Is Merge Ahead free?**
+Yes, it is MIT licensed. The optional AI layer uses your own Anthropic API key.
 
 **How do I remove it?**
 Stop `ahead up` with Ctrl-C and run `ahead init --remove`, adding `--agent cursor` or

@@ -1,4 +1,4 @@
-# Example: three agents, one shop
+# Example: catching conflicts between three Claude Code agents
 
 A complete run of `ahead demo`, with every output exactly as Merge Ahead printed it.
 The demo stands in for an ordinary afternoon of parallel agent work, so you can see

@@ -1,4 +1,4 @@
-# Agents
+# Using Merge Ahead with Claude Code, Cursor, Codex and MCP agents
 
 Merge Ahead watches git worktrees, so the dashboard, the terminal feed and collision
 detection work whatever agent is doing the editing. What differs between agents is how
