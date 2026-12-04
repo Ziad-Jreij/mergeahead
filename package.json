@@ -1,6 +1,6 @@
 {
   "name": "mergeahead",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Detect merge conflicts between parallel AI coding agents (Claude Code, Cursor, GitHub Copilot, Codex) in git worktrees before they commit. Local, read-only, with an MCP server.",
   "keywords": [
     "claude-code",

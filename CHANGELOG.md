@@ -1,73 +1,71 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
-- **Grok Build (formerly Cursor): notes now reach the agent.** In a live test, Grok
-  Build dropped the note Merge Ahead sent with an edit it let through (another agent in
-  the same file, a call to code someone is re-signing). `ahead init --agent cursor` now
-  also installs a postToolUse hook that hands the note over right after the edit. An
-  overlap still asks before it. Run `ahead init --agent cursor` again to add it.
-- A Copilot CLI or Grok Build started from an editor's terminal is no longer mistaken
-  for Claude Code. IDE extensions set `CLAUDECODE` in their terminals, and Merge Ahead
-  used it to recognise Claude Code, so with both `ahead init` and
-  `ahead init --agent copilot` a check could run twice. Claude Code is now recognised
-  by `CLAUDE_CODE_CHILD_SESSION` or `CLAUDE_CODE_SESSION_ID`, which it sets in the
-  hooks it starts.
-- Copilot: `COPILOT_ALLOW_ALL` now counts as on for every value Copilot accepts (`true`,
-  `1`, `yes`, `on`, `y`, in any case). Before, only `true` did, so with
-  `COPILOT_ALLOW_ALL=1` an overlap still asked, and Copilot turned the question into a
-  refusal.
-- Docs checked against each agent's current documentation: VS Code's Cleanup (not the
-  end of a session) removes an Agents window worktree, after committing its changes;
-  VS Code's chat now reads Copilot's MCP configuration; Grok Build's Terminal UI is not
-  covered by `--agent cursor`; Crystal is now Nimbalyst; foremerge does flag cross-file
-  conflicts that agents announce. Timings re-measured.
-- Docs: Windsurf is now Devin Desktop, and Gemini CLI's free and Google AI Pro/Ultra
-  users moved to Antigravity CLI. [docs/agents.md](docs/agents.md#other-agents) gives
-  their MCP configuration paths. Neither has Merge Ahead hooks yet.
+Two more agents get hooks: GitHub Copilot, and Codex (which had only the MCP server).
+Grok Build, formerly Cursor, now passes Merge Ahead's notes to its agent. After
+upgrading, run `ahead init --agent <name>` again for each agent you set up.
 
+### New
+
+- **GitHub Copilot**, in the Copilot CLI and the VS Code Agents window:
+  `ahead init --agent copilot` installs hooks before and after every edit and at
+  session start, the MCP server and a line in Copilot's instructions. An edit on
+  another agent's lines asks you first. Copilot's hooks cannot give the agent a note
+  before an edit that goes ahead, so the other agent's diff and same-file notes reach it
+  right after. Edits sent as patches (`apply_patch`) are read file by file. When
+  `COPILOT_ALLOW_ALL` is on, nobody can answer a question, so an overlap is a note.
 - **Codex hooks.** `ahead init --agent codex` now installs hooks before every
   `apply_patch` and at session start, in `~/.codex/hooks.json`, beside your own. The
   agent is told about another agent's work before it edits. Codex's hooks cannot ask
   you yet, so an overlap is shown to you as a notice instead of a question. Run
   `/hooks` in Codex once to trust them.
-- Codex's `config.toml`: `ahead init --agent codex` now writes and removes only the
-  `[mcp_servers.merge-ahead]` table. Codex adds its own settings at the end of the
-  file (`[tui]`, and the trust of each hook when you use `/hooks`), so they ended up
-  inside the block Merge Ahead used to write there, and `--remove` would have deleted
-  them. Run `ahead init --agent codex` again to rewrite an existing install.
-- An "in use" file is no longer read as off limits. In a live test Codex refused to add
-  a comment to a file another agent had touched elsewhere. The MCP answer and the
-  line `ahead init --agent` adds to an agent's instructions now say it can still edit
-  the file away from the other agent's lines. The overlap message now reads "If both
-  land, git will report a merge conflict", which fits both a question and a notice.
-- **GitHub Copilot**, in the Copilot CLI and the VS Code Agents window:
-  `ahead init --agent copilot` installs hooks before and after every edit and at
-  session start, the MCP server and a line in Copilot's instructions. An edit on
-  another agent's lines asks you first. Copilot's hooks cannot pass a note to the agent
-  before an edit, so the other agent's diff and same-file notes reach it right after.
-  Edits sent as patches (`apply_patch`) are read file by file.
 - **VS Code Agents window worktrees** (`<repo>.worktrees/<task>`) are named after their
-  folder, like Claude Code's.
-- A session that starts in a worktree created a moment before (the Agents window makes
-  one per session) gets its briefing straight away, from another worktree of the same
-  repository, instead of nothing until `ahead up` notices the new worktree.
+  folder, like Claude Code's. A session that starts in a worktree created a moment
+  before gets its briefing straight away, from another worktree of the same repository.
 - The MCP tools that only read say so (`readOnlyHint`), for clients that skip the
-  approval for read-only tools. `claim_my_task` is the one that does not. Copilot
-  receives the hint but still asks.
-- **Cursor is now Grok Build.** Grok Build also runs Claude Code's hooks from
-  `~/.claude/settings.json`, so with both `ahead init` and `ahead init --agent cursor`
-  every check ran twice. The Claude Code hooks now stay silent when Grok Build (or
-  Copilot) has its own Merge Ahead hooks, and answer in its format when it does not.
+  approval for read-only tools. `claim_my_task` is the one that does not.
+- `ahead debug` also records the names (never the values) of the environment variables
+  a hook sees, which show which program started it.
+
+### Changed
+
+- **Grok Build (formerly Cursor): notes now reach the agent.** In a live test, Grok
+  Build dropped the note Merge Ahead sent with an edit it let through (another agent in
+  the same file, a call to code someone is re-signing). `ahead init --agent cursor` now
+  also installs a postToolUse hook that hands the note over right after the edit. An
+  overlap still asks before it.
+- **No more double checks in Grok Build and Copilot.** Both also run Claude Code's
+  hooks, so with `ahead init` and `ahead init --agent cursor` (or `copilot`) every
+  check ran twice. The Claude Code hooks now stay silent when the program has its own
+  Merge Ahead hooks, and answer in its format when it does not.
 - **Fewer false questions.** The pre-edit check now applies the edit and compares it
   with the file on disk, so only lines that actually change count. Before, an Edit's
   unchanged context lines counted, and a whole-file Write (how Grok Build reports every
-  edit) counted as changing every line, so any edit to a file another agent was changing
-  asked. Checked against `git merge-file` on 395 pairs of edits, for Edits and Writes.
-- `ahead debug` also records the names (never the values) of the environment variables
-  a hook sees, which show which program started it.
+  edit) counted as changing every line. Checked against `git merge-file` on 395 pairs
+  of edits, for Edits and Writes.
+- An "in use" file is no longer read as off limits. In a live test Codex refused to add
+  a comment to a file another agent had touched elsewhere. The MCP answer and the line
+  `ahead init --agent` adds to an agent's instructions now say it can still edit the
+  file away from the other agent's lines. The overlap message now reads "If both land,
+  git will report a merge conflict", which fits both a question and a notice.
+- Codex's `config.toml`: `ahead init --agent codex` now writes and removes only the
+  `[mcp_servers.merge-ahead]` table. Codex adds its own settings at the end of the
+  file, so they ended up inside the block Merge Ahead used to write there, and
+  `--remove` would have deleted them. Run `ahead init --agent codex` again to rewrite
+  an existing install.
 - An overlap with several agents reads "agents A, B and C have changes", not "agent A
   and B and C has changes".
+
+### Docs
+
+- Checked against each agent's current documentation. Cursor is now Grok Build (its
+  Terminal UI is not covered by `--agent cursor`), Windsurf is now Devin Desktop, and
+  Gemini CLI's free and Google AI Pro/Ultra users moved to Antigravity CLI;
+  [docs/agents.md](docs/agents.md#other-agents) gives their MCP configuration paths.
+  VS Code's Cleanup, not the end of a session, removes an Agents window worktree.
+- The comparison table: Crystal is now Nimbalyst, and foremerge, which does flag
+  cross-file conflicts that agents announce, has its own row. Timings re-measured.
 
 ## 0.1.1
 

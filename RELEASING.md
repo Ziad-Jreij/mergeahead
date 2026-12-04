@@ -45,7 +45,7 @@ commands or agents, or any change to a data shape in
 4. Check:
    ```bash
    npm test
-   npm pack --dry-run      # about 57 files; docs/images is left out on purpose
+   npm pack --dry-run      # about 58 files; docs/images is left out on purpose
    ```
    The README's images load from GitHub, so they work on npmjs.com without being in
    the package.

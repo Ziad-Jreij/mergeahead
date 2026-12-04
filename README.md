@@ -309,9 +309,9 @@ and tested. See [docs/team-mode.md](docs/team-mode.md).
 
 ## Roadmap
 
-Version 0.1 covers the check before edits, cross-file breaks, work that is committed
-but not merged, the main branch moving under an agent, the dashboard and the agent
-integrations. Next:
+Version 0.2 covers the check before edits, cross-file breaks, work that is committed
+but not merged, the main branch moving under an agent, the dashboard, and hooks for
+Claude Code, Grok Build (Cursor), GitHub Copilot and Codex. Next:
 
 - **Task scopes**, which tell each agent which files it owns, and **session receipts**,
   which record what an agent changed and what it did not verify, so one person can
