@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.1
+
+No change to what Merge Ahead does. This release updates what npm shows and fixes one
+reported version number.
+
+- The MCP server reports the installed version to your agent. It said 0.1.0 whatever
+  was installed.
+- The package description and keywords now say what Merge Ahead is for: catching merge
+  conflicts between parallel AI coding agents in git worktrees.
+- The README opens with a plain description, compares Merge Ahead with other tools in a
+  table, and answers more common questions: running several Claude Code agents at once,
+  whether worktrees prevent conflicts, privacy, and the licence.
+
 ## 0.1.0
 
 The first public release. Merge Ahead watches every git worktree of a repository and

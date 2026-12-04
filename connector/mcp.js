@@ -121,7 +121,9 @@ function offline() {
 
 // --- the MCP server ---------------------------------------------------------
 
-const server = new McpServer({ name: "ahead", version: "0.1.0" });
+// The package's own version, so MCP clients see the release they are running.
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const server = new McpServer({ name: "ahead", version });
 
 server.registerTool(
   "get_teammate_changes",
