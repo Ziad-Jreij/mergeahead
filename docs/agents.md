@@ -1,4 +1,4 @@
-# Using Merge Ahead with Claude Code, Cursor, Copilot, Codex and MCP agents
+# Using Merge Ahead with Claude Code, Cursor (Grok Build), Copilot, Codex and MCP agents
 
 Merge Ahead watches git worktrees, so the dashboard, the terminal feed and collision
 detection work whatever agent is doing the editing. What differs between agents is how
@@ -7,7 +7,7 @@ much of that reaches the agent *before* it edits:
 | | Briefing at session start | Check before every edit | Asks you on an overlap | MCP tools |
 |---|:-:|:-:|:-:|:-:|
 | [Claude Code](#claude-code) | ✅ hook | ✅ hook | ✅ | ✅ |
-| [Cursor](#cursor) | ✅ hook | ✅ hook | see below | ✅ |
+| [Cursor, now Grok Build](#cursor-now-grok-build) | ✅ hook | ✅ hook | not enforced yet | ✅ |
 | [GitHub Copilot](#github-copilot) (CLI, VS Code Agents window) | ✅ hook | ✅ hook (the note arrives after the edit) | ✅ | ✅ |
 | [Codex CLI](#codex-cli) | | when told to (instructions) | | ✅ |
 | [Windsurf, Gemini CLI, …](#other-agents) | | when told to | | ✅ |
@@ -32,13 +32,16 @@ claude mcp add --scope user merge-ahead -- ahead mcp     # the MCP tools (option
 
 Undo: `ahead init --remove`.
 
-## Cursor
+## Cursor, now Grok Build
+
+Cursor was renamed Grok Build in November 2026. The desktop app still reads
+`~/.cursor`, so the setup is the same:
 
 ```bash
 ahead init --agent cursor  # ~/.cursor/hooks.json and ~/.cursor/mcp.json
 ```
 
-Restart Cursor afterwards. This installs:
+Restart Grok Build afterwards. This installs:
 
 - a **preToolUse** hook on Cursor's `Write` tool (how its agent changes files), with the
   same checks as in Claude Code. A note goes to the agent as `agent_message`; an overlap
@@ -49,9 +52,18 @@ Restart Cursor afterwards. This installs:
 
 Things to know:
 
-- **"Ask".** Cursor's hook schema has `permission: "ask"`, but not every Cursor version
-  enforces it. Where it doesn't, the edit goes ahead and both messages still explain the
-  overlap, to the agent and to you.
+- **"Ask".** Grok Build's hook schema has `permission: "ask"`, but its documentation says
+  it is not enforced for preToolUse yet, and in Grok Build 3.32 an overlapping edit went
+  ahead without a question. The agent still has the briefing and the MCP tools: in that
+  test it checked the file, edited around the other agents' work and named them.
+- **Claude Code's hooks too.** Grok Build also runs the hooks in `~/.claude/settings.json`
+  (Settings, Agents, Third-Party Imports, on by default). If you set up both with
+  `ahead init` and `ahead init --agent cursor`, the Claude Code ones stay silent inside
+  Grok Build, so nothing is said twice. With only `ahead init`, they answer in Cursor's
+  format.
+- **Whole-file writes.** Grok Build reports its agent's targeted edits (`StrReplace`) to
+  hooks as a `Write` of the whole file, which Merge Ahead treats as rewriting the file:
+  any edit to a file another agent is changing asks.
 - **Edit formats.** Cursor's hook input is less documented than Claude Code's and has
   changed between versions. The adapter (`hooks/agents.js`) reads every field name seen
   in the wild: `old_string`/`new_string` (a targeted edit), `edits[]`, `content` or
@@ -61,7 +73,7 @@ Things to know:
   like any other. Its hooks don't necessarily run inside the worktree, so the hook finds
   the right one from the path of the file being edited.
 
-If something doesn't fire, run `ahead doctor` first, then [check what Cursor sends](#checking-what-your-agent-sends).
+If something doesn't fire, run `ahead doctor` first, then [check what Grok Build sends](#checking-what-your-agent-sends).
 Undo: `ahead init --agent cursor --remove`.
 
 ## GitHub Copilot
@@ -100,9 +112,10 @@ Things to know:
 - **Approving the MCP tools.** Copilot asks you before every Merge Ahead tool call,
   even though the tools say they only read. In the Copilot CLI you can allow the one the
   instructions use: `copilot --allow-tool='merge-ahead(check_files)'`.
-- **Repository hooks.** Copilot also runs the hooks in a repository's
-  `.claude/settings.json`. If you used `ahead init --project`, Copilot runs those too,
-  and gets its answers in its own format.
+- **Claude Code's hooks too.** Copilot also runs the Claude Code hooks it finds in a
+  repository's `.claude/` settings. When Copilot has its own Merge Ahead hooks, those
+  answer and the Claude Code ones stay silent; otherwise the Claude Code ones answer in
+  Copilot's format.
 
 Undo: `ahead init --agent copilot --remove`.
 

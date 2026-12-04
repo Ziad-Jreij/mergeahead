@@ -16,6 +16,12 @@
 - The MCP tools that only read say so (`readOnlyHint`), for clients that skip the
   approval for read-only tools. `claim_my_task` is the one that does not. Copilot
   receives the hint but still asks.
+- **Cursor is now Grok Build.** Grok Build also runs Claude Code's hooks from
+  `~/.claude/settings.json`, so with both `ahead init` and `ahead init --agent cursor`
+  every check ran twice. The Claude Code hooks now stay silent when Grok Build (or
+  Copilot) has its own Merge Ahead hooks, and answer in its format when it does not.
+- `ahead debug` also records the names (never the values) of the environment variables
+  a hook sees, which show which program started it.
 - An overlap with several agents reads "agents A, B and C have changes", not "agent A
   and B and C has changes".
 

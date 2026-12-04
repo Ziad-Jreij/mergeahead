@@ -18,15 +18,18 @@ import { isPatch, patchEdits } from "./patch.js";
 export const AGENTS = ["claude", "cursor", "copilot"];
 
 // AHEAD_AGENT is set by the wrappers in hooks/<agent>/. Without it, a hook
-// started by GitHub Copilot is still Copilot: Copilot also runs the
-// Claude-format hooks it finds in a repository's .claude/settings.json, and
-// reads its own output format back. COPILOT_CLI is set in Copilot's hook
-// processes (seen in the VS Code Agents window and the CLI; not documented),
-// CLAUDECODE in Claude Code's.
+// started by another program is still answered in that program's format:
+// GitHub Copilot runs the Claude-format hooks in a repository's
+// .claude/settings.json, and Grok Build (formerly Cursor) those in
+// ~/.claude/settings.json too. COPILOT_CLI is set in Copilot's hook processes,
+// CURSOR_VERSION in Grok Build's (both seen in live runs, neither documented),
+// CLAUDECODE in Claude Code's. When the program has its own Merge Ahead hooks,
+// the gates stay silent instead (hooks/host.sh).
 export function agentFrom(env = process.env) {
   const a = String(env.AHEAD_AGENT || "").toLowerCase();
   if (AGENTS.includes(a)) return a;
   if (env.COPILOT_CLI && !env.CLAUDECODE) return "copilot";
+  if (env.CURSOR_VERSION && !env.CLAUDECODE) return "cursor";
   return "claude";
 }
 

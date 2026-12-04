@@ -12,6 +12,9 @@ import { join, sep } from "path";
 import { io } from "socket.io-client";
 
 process.env.ANTHROPIC_API_KEY = "";
+// The hooks tell agents apart by these (hooks/agents.js agentFrom, hooks/host.sh).
+// Running the tests from inside an agent or an editor must not change what they see.
+for (const k of ["AHEAD_AGENT", "CLAUDECODE", "COPILOT_CLI", "COPILOT_ALLOW_ALL", "CURSOR_VERSION"]) delete process.env[k];
 process.env.AHEAD_TOKEN = "";
 // Never read or write a real state file from a test run.
 process.env.AHEAD_STATE_FILE = join(tmpdir(), `ahead-agent-mode-state.${process.pid}.json`);
@@ -361,6 +364,33 @@ async function aheadUpCase() {
     assert(cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py") }, "c5", "Read")) === null, "Cursor: reading a file is not an edit");
     const cBrief = cursor("session-start.sh", { hook_event_name: "sessionStart", conversation_id: "c6", workspace_roots: [search] });
     assert(cBrief?.additional_context?.includes("`billing`"), "Cursor: a new session starts knowing what billing is changing");
+
+    // A hook registered for Claude Code, started by Grok Build (formerly Cursor,
+    // which runs ~/.claude/settings.json hooks) or by Copilot (a repository's
+    // .claude/settings.json). With that program's own Merge Ahead hooks
+    // installed it stays silent; without them it answers in that program's format.
+    const { cursorHooks, copilotHooks } = await import("../bin/setup.js");
+    const cursorHome = join(base, "cursor-home");
+    const copilotHome = join(base, "copilot-home");
+    mkdirSync(cursorHome, { recursive: true });
+    mkdirSync(join(copilotHome, "hooks"), { recursive: true });
+    const asClaudeHook = (script, payload, extra) => {
+      const res = execFileSync("bash", [join(ROOT, "hooks", script), search], { cwd: base, input: JSON.stringify(payload), env: { ...env, PWD: base, AHEAD_GUARD: "", ...extra }, encoding: "utf8" });
+      return res.trim() ? JSON.parse(res) : null;
+    };
+    const grok = { CURSOR_VERSION: "3.32", AHEAD_CURSOR_HOME: cursorHome };
+    const gEdit = cEdit({ file_path: join(search, "src/auth.py"), content: "x" }, "g1");
+    const gStart = { hook_event_name: "sessionStart", conversation_id: "g2", workspace_roots: [search] };
+    assert(asClaudeHook("pre-edit.sh", gEdit, grok)?.permission === "ask", "Grok Build running the Claude Code hook, without Cursor's: an overlap asks, in Cursor's format");
+    assert(asClaudeHook("session-start.sh", gStart, grok)?.additional_context?.includes("`billing`"), "Grok Build running the Claude Code hook, without Cursor's: the briefing comes in Cursor's format");
+    writeFileSync(join(cursorHome, "hooks.json"), JSON.stringify(cursorHooks({}, ROOT)));
+    assert(asClaudeHook("pre-edit.sh", gEdit, grok) === null && asClaudeHook("session-start.sh", gStart, grok) === null, "Grok Build with Merge Ahead's Cursor hooks too: the Claude Code hook stays silent, so nothing is said twice");
+    assert(cursor("pre-tool-use.sh", gEdit)?.permission === "ask", "...and Cursor's own hook still answers");
+    const pPayload = { sessionId: "g3", cwd: search, toolCallId: "g3", toolName: "edit", toolArgs: JSON.stringify({ path: join(search, "src/auth.py"), old_str: "def login(user, password):", new_str: "x" }) };
+    const copilotEnv = { COPILOT_CLI: "1", COPILOT_HOME: copilotHome };
+    assert(asClaudeHook("pre-edit.sh", pPayload, copilotEnv)?.permissionDecision === "ask", "Copilot running a .claude/settings.json hook, without its own: an overlap asks, in Copilot's format");
+    writeFileSync(join(copilotHome, "hooks", "merge-ahead.json"), JSON.stringify(copilotHooks(ROOT)));
+    assert(asClaudeHook("pre-edit.sh", pPayload, copilotEnv) === null, "Copilot with Merge Ahead's Copilot hooks too: the .claude/settings.json hook stays silent");
 
     // GitHub Copilot (CLI, VS Code Agents window): edits arrive as apply_patch
     // text, and preToolUse output is only a permission decision, so what the

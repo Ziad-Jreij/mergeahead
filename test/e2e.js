@@ -30,6 +30,9 @@ process.env.PORT = String(PORT);
 // it from .env. The delete worked only while no .env existed; the moment a real
 // key landed, this "stub" quietly re-enabled live API calls in the test suite.
 process.env.ANTHROPIC_API_KEY = "";
+// The hooks tell agents apart by these (hooks/agents.js agentFrom, hooks/host.sh).
+// Running the tests from inside an agent or an editor must not change what they see.
+for (const k of ["AHEAD_AGENT", "CLAUDECODE", "COPILOT_CLI", "COPILOT_ALLOW_ALL", "CURSOR_VERSION"]) delete process.env[k];
 
 const { httpServer } = await import("../server/index.js");
 

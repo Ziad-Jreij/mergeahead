@@ -74,6 +74,7 @@ connector/
   mcp.js                stdio MCP server for an agent (read-only viewer)
 hooks/
   pre-edit.sh / .js     PreToolUse: shell gate, Node slow path
+  host.sh               which program started a Claude Code hook; silent if its own hooks answer
   overlap.js            agent-mode guard logic (pure apart from reading the edited file)
   session-start.sh/.js  SessionStart briefing
   crossfile.js          agent mode: an edit using code another agent re-signs elsewhere

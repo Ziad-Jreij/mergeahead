@@ -103,6 +103,13 @@ and it is never deduplicated: if the agent retries an edit you refused, you're a
 again. Every failure mode (no connector, no mirror, corrupt mirror, malformed input,
 Node missing, a crash in the slow path) exits 0 silently.
 
+**Claude Code's hooks, started by another program.** Grok Build (formerly Cursor)
+runs the hooks in `~/.claude/settings.json`, and Copilot those in a repository's
+`.claude/` settings. [`host.sh`](host.sh) recognises them (`CURSOR_VERSION`,
+`COPILOT_CLI`, no `CLAUDECODE`): when that program has Merge Ahead's own hooks
+installed, the Claude Code hook stays silent; otherwise `agentFrom()` answers in that
+program's format.
+
 Some agents (GitHub Copilot) refuse an edit when a hook exits non-zero or cannot be
 found. Their wrappers in `hooks/<agent>/` never `exec`, end in `exit 0`, and the
 installed command ends in `|| true`.

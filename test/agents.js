@@ -10,6 +10,9 @@ import { join } from "path";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const TMP = mkdtempSync(join(tmpdir(), "ahead-agents-"));
+// The hooks tell agents apart by these (hooks/agents.js agentFrom, hooks/host.sh).
+// Running the tests from inside an agent or an editor must not change what they see.
+for (const k of ["AHEAD_AGENT", "CLAUDECODE", "COPILOT_CLI", "COPILOT_ALLOW_ALL", "CURSOR_VERSION"]) delete process.env[k];
 let passed = 0;
 class CheckFailed extends Error {}
 function assert(cond, label) {
@@ -104,6 +107,7 @@ async function copilotCase() {
   assert(renderPostEdit("copilot", null) === null, "nothing held, nothing said after the edit");
   assert(!contextBeforeEdit("copilot") && contextBeforeEdit("claude") && contextBeforeEdit("cursor"), "only Copilot holds context until after the edit");
   assert(canAsk("copilot", {}) && !canAsk("copilot", { COPILOT_ALLOW_ALL: "true" }) && canAsk("claude", { COPILOT_ALLOW_ALL: "true" }), "with Copilot's prompts turned off, an overlap is a note, never a question nobody can answer");
+  assert(agentFrom({ CURSOR_VERSION: "3.32" }) === "cursor" && agentFrom({ CURSOR_VERSION: "3.32", CLAUDECODE: "1" }) === "claude", "a Claude Code hook Grok Build (formerly Cursor) starts is answered in Cursor's format; Claude Code in Cursor's terminal is still Claude Code");
   assert(agentFrom({ COPILOT_CLI: "1" }) === "copilot" && agentFrom({ COPILOT_CLI: "1", CLAUDECODE: "1" }) === "claude" && agentFrom({ AHEAD_AGENT: "copilot" }) === "copilot", "a hook Copilot starts is answered in Copilot's format, even from .claude/settings.json");
   assert(callKey(native) === callKey({ ...native, toolResult: { ok: true } }) && callKey(native) === callKey({ session_id: "s", tool_use_id: "call_1" }), "a tool call has the same key before and after it runs, in either format");
   assert(callKey({ sessionId: "s", toolName: "edit", toolArgs: { a: 1 } }) !== callKey({ sessionId: "s", toolName: "edit", toolArgs: { a: 2 } }), "without a call id, the key comes from the arguments");

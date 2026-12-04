@@ -3,7 +3,7 @@
 <p align="center">
   <b>Catch overlapping edits and cross-file breaks between parallel coding agents, before they commit.</b><br>
   A live, read-only radar for git worktrees. No locks, nothing for the agents to declare.<br>
-  Works with Claude Code, Cursor, GitHub Copilot, Codex and any MCP agent.
+  Works with Claude Code, Cursor (now Grok Build), GitHub Copilot, Codex and any MCP agent.
 </p>
 
 <p align="center">
@@ -68,7 +68,7 @@ Then, once, connect your coding agent:
 
 ```bash
 ahead init                    # Claude Code
-ahead init --agent cursor     # Cursor
+ahead init --agent cursor     # Cursor, now Grok Build
 ahead init --agent copilot    # GitHub Copilot (CLI and the VS Code Agents window)
 ahead init --agent codex      # Codex CLI
 ```
@@ -186,7 +186,7 @@ Data shapes, socket events and design notes: [docs/how-it-works.md](docs/how-it-
 | Agent | Dashboard | Check before each edit | Asks you on a conflict | `check_files` tool | Setup |
 |---|:-:|:-:|:-:|:-:|---|
 | Claude Code | ✅ | ✅ | ✅ | ✅ | `ahead init` |
-| Cursor | ✅ | ✅ | where Cursor supports it | ✅ | `ahead init --agent cursor` |
+| Cursor, now Grok Build | ✅ | ✅ | not enforced yet by Grok Build | ✅ | `ahead init --agent cursor` |
 | GitHub Copilot (CLI, VS Code Agents window) | ✅ | ✅ | ✅ | ✅ | `ahead init --agent copilot` |
 | Codex CLI | ✅ | through its instructions | | ✅ | `ahead init --agent codex` |
 | Windsurf, Gemini CLI, any MCP client | ✅ | through its instructions | | ✅ | [docs/agents.md](docs/agents.md) |
@@ -269,11 +269,11 @@ It never blocks an edit on its own. Changes elsewhere in the same file produce a
 for the agent, once per session. A conflicting edit asks you, and you decide.
 `--guard warn` turns that question into a note.
 
-**Does it work with Cursor?**
-Yes. `ahead init --agent cursor` installs Cursor's hooks and the MCP server. Cursor's
-hook format is less documented than Claude Code's, so if your version behaves
-differently, `ahead debug on` records exactly what it sends
-([docs/agents.md](docs/agents.md#checking-what-your-agent-sends)).
+**Does it work with Cursor, now Grok Build?**
+Yes. `ahead init --agent cursor` installs its hooks and the MCP server; Grok Build still
+reads `~/.cursor`. Grok Build does not enforce a hook's "ask" yet, so an overlapping
+edit goes ahead, but the agent is briefed and can check files first
+([docs/agents.md](docs/agents.md#cursor-now-grok-build)).
 
 **Does it work with GitHub Copilot and the VS Code Agents window?**
 Yes. `ahead up` sees the Agents window's worktrees like any others, and

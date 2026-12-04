@@ -71,6 +71,12 @@ fi
 set -- "$CACHE"/ahead/*/state.json
 [ -e "$1" ] || exit 0
 
+# Started by a program whose own Merge Ahead hooks answer for it (host.sh).
+# Plain variable tests first, so the file is only read inside such a program.
+if [ -z "${AHEAD_AGENT:-}" ] && [ -n "${CURSOR_VERSION:-}${COPILOT_CLI:-}" ]; then
+  . "${BASH_SOURCE[0]%/*}/host.sh" 2> /dev/null && ahead_other_install_answers && exit 0
+fi
+
 REPO=""
 DIR=""
 use_mirror() {
