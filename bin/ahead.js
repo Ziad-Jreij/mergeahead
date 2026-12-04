@@ -59,7 +59,7 @@ ${bold("Agent mode")} (one machine, several agents in git worktrees)
       up automatically. Opens nothing, writes nothing to your repo.
   ahead init [--agent claude|cursor|codex|copilot] [--project] [--remove]
       Let each agent see the others. Default: Claude Code, in your user settings.
-      --agent cursor:  Cursor's hooks and MCP server (~/.cursor).
+      --agent cursor:  Cursor (now Grok Build): hooks and MCP server (~/.cursor).
       --agent codex:   Codex's hooks, MCP server and instructions (~/.codex).
       --agent copilot: GitHub Copilot's hooks and MCP server (~/.copilot), for
                        Copilot CLI and the VS Code Agents window.
@@ -355,7 +355,7 @@ function init(flags) {
     done(target, "Merge Ahead's Claude Code hooks");
     if (!remove) {
       console.log(dim("  SessionStart: each agent starts knowing what the others are changing."));
-      console.log(dim("  PreToolUse:   each edit is checked against the other worktrees (~6 ms, offline)."));
+      console.log(dim("  PreToolUse:   each edit is checked against the other worktrees (~10 ms, offline)."));
     }
   }
 
@@ -372,7 +372,7 @@ function init(flags) {
     if (!remove) {
       console.log(dim("  preToolUse:   each file write is checked against the other worktrees."));
       console.log(dim("  sessionStart: each agent starts knowing what the others are changing."));
-      console.log(dim("  Restart Cursor to load them. To see what Cursor sends: ahead debug on"));
+      console.log(dim("  Restart Grok Build (Cursor) to load them. To see what it sends: ahead debug on"));
     }
   }
 
@@ -535,7 +535,7 @@ async function doctor() {
   const codex = codexHooksOn || (() => { try { return readFileSync(join(codexDir(), "config.toml"), "utf8").includes(MCP_NAME); } catch { return false; } })();
   const copilot = existsSync(join(copilotDir(), "hooks", COPILOT_HOOK_FILE));
   if (claude) ok(`Claude Code hooks installed (${claude})`);
-  if (cursor) ok(`Cursor hooks installed (${join(cursorDir(), "hooks.json")}); restart Cursor after installing`);
+  if (cursor) ok(`Cursor (Grok Build) hooks installed (${join(cursorDir(), "hooks.json")}); restart Grok Build after installing`);
   if (codexHooksOn) ok(`Codex hooks installed (${join(codexDir(), "hooks.json")}); trust them once with /hooks in Codex`);
   else if (codex) ok(`Codex MCP server installed (${join(codexDir(), "config.toml")}); run ahead init --agent codex again to add the hooks`);
   if (copilot) ok(`Copilot hooks installed (${join(copilotDir(), "hooks", COPILOT_HOOK_FILE)}); start a new Copilot session after installing`);

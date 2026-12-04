@@ -45,7 +45,7 @@ commands or agents, or any change to a data shape in
 4. Check:
    ```bash
    npm test
-   npm pack --dry-run      # about 47 files; docs/images is left out on purpose
+   npm pack --dry-run      # about 57 files; docs/images is left out on purpose
    ```
    The README's images load from GitHub, so they work on npmjs.com without being in
    the package.
@@ -93,7 +93,7 @@ Run through this before starting new work:
 - **Agent formats:** Claude Code, Grok Build (formerly Cursor), GitHub Copilot and Codex
   change their hook and configuration formats, and agents get renamed. Check
   [docs/agents.md](docs/agents.md) against their current docs, and run
-  `npm run test:agents`.
+  `npm run test:agents` and `npm run test:agent-integrations`.
 - **npm:** `npm whoami` and `npm profile get`, to confirm the login and that 2FA is
   still on for both login and publishing.
 - **README:** the "How it compares" table describes other projects, which change. Check

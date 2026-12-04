@@ -107,6 +107,8 @@ async function copilotCase() {
   assert(renderPostEdit("copilot", null) === null, "nothing held, nothing said after the edit");
   assert(!contextBeforeEdit("copilot") && contextBeforeEdit("claude") && contextBeforeEdit("cursor"), "only Copilot holds context until after the edit");
   assert(canAsk("copilot", {}) && !canAsk("copilot", { COPILOT_ALLOW_ALL: "true" }) && canAsk("claude", { COPILOT_ALLOW_ALL: "true" }), "with Copilot's prompts turned off, an overlap is a note, never a question nobody can answer");
+  assert(["1", "YES", " on ", "y", "True"].every((v) => !canAsk("copilot", { COPILOT_ALLOW_ALL: v })), "every value Copilot reads as on turns the question into a note");
+  assert(["false", "0", "no", "off", "n", ""].every((v) => canAsk("copilot", { COPILOT_ALLOW_ALL: v })), "every value Copilot reads as off keeps the question");
   assert(agentFrom({ CURSOR_VERSION: "3.32" }) === "cursor" && agentFrom({ CURSOR_VERSION: "3.32", CLAUDECODE: "1" }) === "claude", "a Claude Code hook Grok Build (formerly Cursor) starts is answered in Cursor's format; Claude Code in Cursor's terminal is still Claude Code");
   assert(agentFrom({ COPILOT_CLI: "1" }) === "copilot" && agentFrom({ COPILOT_CLI: "1", CLAUDECODE: "1" }) === "claude" && agentFrom({ AHEAD_AGENT: "copilot" }) === "copilot", "a hook Copilot starts is answered in Copilot's format, even from .claude/settings.json");
   assert(callKey(native) === callKey({ ...native, toolResult: { ok: true } }) && callKey(native) === callKey({ session_id: "s", tool_use_id: "call_1" }), "a tool call has the same key before and after it runs, in either format");

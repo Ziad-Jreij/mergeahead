@@ -11,8 +11,9 @@ writes, never sends a command to an editor or an agent. The only things that act
 the agents themselves and the person running them.
 
 The most Merge Ahead ever does is **ask**. When an edit overlaps another agent's lines, the
-pre-edit hook returns `permissionDecision: "ask"`, and Claude Code hands the decision
-to the human. That rule is enforced in code review and in CI. The workflow fails if
+pre-edit hook returns `permissionDecision: "ask"`, and the agent (Claude Code, Copilot)
+hands the decision to the human. Where an agent cannot ask, the agent and the person
+are told instead ([agents.md](agents.md)). That rule is enforced in code review and in CI. The workflow fails if
 the advisor or contract modules import `fs` or `child_process`.
 
 ## The pieces
@@ -31,8 +32,9 @@ the advisor or contract modules import `fs` or `child_process`.
      state.json  files.txt  symbols.txt
                ▲
 ┌──────────────┴───────────────┐
-│ hooks/ (Claude Code)          │   no network, no server needed at edit time
+│ hooks/ (every agent)          │   no network, no server needed at edit time
 │  session-start  pre-edit      │
+│  post-edit                    │
 └──────────────────────────────┘
 ```
 

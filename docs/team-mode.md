@@ -53,9 +53,9 @@ Anything small works: 1 vCPU / 1 GB is plenty. Ubuntu 22.04+ or Debian 12+.
 ```bash
 # on the VM
 sudo apt update && sudo apt install -y git curl
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt install -y nodejs
-node -v            # 20+
+node -v            # 24 (any version from 20 works)
 ```
 
 The server does **not** need a clone of your project; it only receives diffs. Just

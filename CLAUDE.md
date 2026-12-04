@@ -12,14 +12,16 @@ Two modes share one codebase:
 
 - **Agent mode** (`ahead up`, the v0.1 headline). One developer runs several coding
   agents in parallel git worktrees on one machine. Merge Ahead watches every worktree and,
-  through Claude Code hooks, tells an agent when another agent is changing the code it
-  is about to edit, and asks the human when the edit overlaps their lines.
+  through each agent's hooks (Claude Code, Grok Build, Copilot, Codex), tells an agent
+  when another agent is changing the code it is about to edit, and asks the human when
+  the edit overlaps their lines (where the agent can ask).
 - **Team mode** (`ahead server` + `ahead connect`). Several developers, each on their
   own machine, against a shared server. Adds the **contract guard**: warning an agent
   when it is about to write code against a function, field or endpoint a teammate is
   changing on another branch. See `docs/team-mode.md`.
 
-User-facing docs: `README.md`, `docs/example.md`, `docs/how-it-works.md`. Design
+User-facing docs: `README.md`, `docs/agents.md`, `docs/example.md`,
+`docs/how-it-works.md`, `docs/team-mode.md`. Design
 history (why things are the way they are): `docs/design/`.
 
 ## The read-only boundary (a hard rule)
@@ -113,7 +115,7 @@ Compare across trees in committed-file coordinates (`server/hunks.js`).
 
 Snapshot fields, socket events and the mirror format are documented in
 `docs/how-it-works.md`. Additive fields are fine. When you change or remove a field,
-update the server, connector, hooks, dashboard and both test files in the same change.
+update the server, connector, hooks, dashboard and every test that uses it in the same change.
 
 Identity is the participant's **name** within a room: worktree name in agent mode,
 username in team mode. A connector, dashboard tab (`?me=`) and MCP server with the
@@ -123,8 +125,9 @@ same name are one participant.
 
 ```bash
 npm install
-npm test                    # all three suites, offline (~2 min). Must pass before any commit.
-npm run test:agents         # agent mode only
+npm test                    # all four suites, offline (~2 min). Must pass before any commit.
+npm run test:agents         # agent mode only (test/agent-mode.js)
+npm run test:agent-integrations  # agent adapters, ahead init --agent (test/agents.js)
 npm run test:dashboard      # dashboard edge cases in headless Chrome (run after any dashboard change)
 npm run demo                # realistic agent-mode demo in /tmp/ahead-demo
 node bin/ahead.js up        # in any git repo with worktrees

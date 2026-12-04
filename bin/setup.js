@@ -12,7 +12,7 @@ import { join } from "path";
 
 export const AGENTS = {
   claude: "Claude Code: hooks before every edit and at session start (asks you on an overlap)",
-  cursor: "Cursor: hooks before every edit and at session start, plus the MCP tool",
+  cursor: "Cursor (now Grok Build): hooks before every edit and at session start, plus the MCP tool",
   codex: "Codex: hooks before every edit and at session start, plus the MCP tool and a line in ~/.codex/AGENTS.md",
   copilot: "GitHub Copilot (CLI and the VS Code Agents window): hooks before and after every edit and at session start, plus the MCP tool",
 };

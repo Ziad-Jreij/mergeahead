@@ -558,7 +558,7 @@ async function registryCase() {
 }
 
 // The local state mirror (docs/design/roadmap.md Phase 1.3) — what makes the pre-edit hook
-// affordable. Measured on the dev machine:
+// affordable. Measured when it was designed (current numbers: hooks/README.md):
 //
 //   node -e ''                      43 ms   <- startup alone
 //   node + import the registry      53 ms   <- over the 50ms budget, no work done

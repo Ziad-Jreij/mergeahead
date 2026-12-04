@@ -187,7 +187,7 @@ export function mentions(text, symbol) {
 // in another module: the gate greps fixed strings case-sensitively, so a
 // registry entry `Session.user` silently failed to fire on `session.user.email`
 // — the exact case the product exists for. The asymmetry is deliberate and
-// worth restating: a gate false positive costs one wasted 75ms slow path, a
+// worth restating: a gate false positive costs one wasted slow path (tens of ms), a
 // gate false negative costs a missed contract break.
 //
 // Callers must grep case-insensitively; these terms assume it.

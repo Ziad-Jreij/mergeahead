@@ -23,9 +23,9 @@ ahead init --project       # or only this repository (.claude/settings.local.jso
 claude mcp add --scope user merge-ahead -- ahead mcp     # the MCP tools (optional)
 ```
 
-- **PreToolUse** on Edit, Write, MultiEdit and NotebookEdit. Same file, other lines: a
-  note with the other agent's diff, once per session. Overlapping lines:
-  `permissionDecision: "ask"`, every time. A call in another file to a function another
+- **PreToolUse** on Edit, Write and NotebookEdit (and MultiEdit, for older versions
+  of Claude Code). Same file, other lines: a note with the other agent's diff, once per
+  session. Overlapping lines: `permissionDecision: "ask"`, every time. A call in another file to a function another
   agent is re-signing: a note with the signature before and after.
 - **SessionStart**: what the other agents are changing, including any functions whose
   signature they changed.
@@ -45,7 +45,9 @@ Restart Grok Build afterwards. This installs:
 
 - a **preToolUse** hook on Cursor's `Write` tool (how its agent changes files), with the
   same checks as in Claude Code. A note goes to the agent as `agent_message`; an overlap
-  returns `permission: "ask"` with a `user_message` for you;
+  returns `permission: "ask"` with a `user_message` for you. Grok Build documents
+  `agent_message` for edits it refuses, and Merge Ahead never refuses one, so whether
+  the agent reads the note when the edit goes ahead is not confirmed yet;
 - a **sessionStart** hook with the briefing, as `additional_context`;
 - the **MCP server** `merge-ahead`, started with `--cwd ${workspaceFolder}` so it knows
   the project.
@@ -69,9 +71,14 @@ Things to know:
   in the wild: `old_string`/`new_string` (a targeted edit), `edits[]`, `content` or
   `contents` (a whole file). An edit it cannot place on lines gets a note, never a
   question.
-- **Worktrees.** Cursor's parallel agents run in git worktrees, which `ahead up` finds
-  like any other. Its hooks don't necessarily run inside the worktree, so the hook finds
+- **Worktrees.** Grok Build's parallel agents run in git worktrees, which `ahead up`
+  finds like any other. Its hooks don't necessarily run inside the worktree, so the hook finds
   the right one from the path of the file being edited.
+
+- **The Terminal UI.** This covers Grok Build's Agents Window and editor, which read
+  `~/.cursor`. Its Terminal UI (`grok`) has its own configuration in `~/.grok` and
+  isn't set up by `ahead init --agent cursor`. It can also load Claude Code's hooks,
+  but Merge Ahead has not been tested there.
 
 If something doesn't fire, run `ahead doctor` first, then [check what Grok Build sends](#checking-what-your-agent-sends).
 Undo: `ahead init --agent cursor --remove`.
@@ -97,15 +104,17 @@ installs (under `$COPILOT_HOME` when that is set):
 
 Things to know:
 
-- **Notes arrive after the edit.** Copilot's preToolUse hook can only allow, deny or
-  ask; it cannot pass text to the agent. So an overlap asks you before the edit, with
-  the reason, and everything the agent should read (the other agent's diff, a note
-  about the same file) is handed to it by the postToolUse hook right after the edit.
+- **Notes arrive after the edit.** Copilot's preToolUse hook can allow, deny, ask or
+  change the tool's arguments, but it has no way to give the agent a note about an edit
+  that goes ahead. So an overlap asks you before the edit, with the reason, and
+  everything the agent should read (the other agent's diff, a note about the same file)
+  is handed to it by the postToolUse hook right after the edit.
   It never answers "allow", which could skip an approval you would otherwise see.
-- **Approvals turned off.** When every tool is pre-approved (`--allow-all`,
-  autopilot), Copilot has no one to ask and may treat "ask" as a refusal. With
-  `COPILOT_ALLOW_ALL=true` set, Merge Ahead does not ask at all and only tells the
-  agent. In other unattended setups, start Merge Ahead with `ahead up --guard warn`.
+- **Approvals turned off.** In autopilot mode and in the cloud agent, Copilot shows no
+  prompt and treats "ask" as a refusal. When `COPILOT_ALLOW_ALL` is on (`true`, `1`,
+  `yes`, `on` or `y`), Merge Ahead does not ask at all and only tells the agent. Merge
+  Ahead cannot tell when `--allow-all` or autopilot is on, so in those setups start it
+  with `ahead up --guard warn`.
 - **Failing open.** Copilot refuses an edit when a preToolUse hook fails. Every hook
   Merge Ahead installs ends in `|| true` and its scripts exit 0 on every path, so an
   error, or an install that was deleted without `--remove`, never stops an edit.
@@ -122,10 +131,10 @@ Undo: `ahead init --agent copilot --remove`.
 ## The VS Code Agents window
 
 The [Agents window](https://code.visualstudio.com/docs/agents/run/agents-window) runs
-several agent sessions side by side. With worktree isolation on (the
-`sessions.useWorktree` setting), each session gets a real git worktree in
-`<repo>.worktrees/<task>`, on a branch `agents/<task>`. `ahead up` finds them like any
-other worktree and names each participant after its folder.
+several agent sessions side by side. A session started with worktree isolation gets a
+real git worktree (in our tests, `<repo>.worktrees/<task>` on a branch `agents/<task>`).
+`ahead up` finds them like any other worktree and names each participant after its
+folder.
 
 What reaches each agent depends on its harness:
 
@@ -137,10 +146,12 @@ What reaches each agent depends on its harness:
 - **Codex**: as in [Codex](#codex), after `ahead init --agent codex`. Whether this
   harness runs Codex's hooks has not been tested yet.
 
-When a session ends, VS Code removes its worktree folder but keeps the branch, so
-`ahead up` stops showing that work. Unmerged work on those branches can still collide
-with what the others are doing: check `git branch --no-merged` before starting new
-sessions on the same code.
+When you clean up sessions
+([Cleanup](https://code.visualstudio.com/docs/agents/run/worktrees)), VS Code commits
+each session's uncommitted changes to its branch, removes the worktree folder and keeps
+the branch, so `ahead up` stops showing that work. Unmerged work on those branches can
+still collide with what the others are doing: check `git branch --no-merged` before
+starting new sessions on the same code.
 
 ## Codex
 
@@ -149,7 +160,7 @@ ahead init --agent codex   # ~/.codex/hooks.json, config.toml and AGENTS.md
 ```
 
 Then start Codex and run `/hooks` to trust the two new hooks: Codex runs a hook only
-after you have reviewed it. This installs (under `$CODEX_HOME` when that is set):
+after you have reviewed it. Tested with Codex 0.174. This installs (under `$CODEX_HOME` when that is set):
 
 - a **PreToolUse** hook on `apply_patch`, how Codex's agent edits files, with the same
   checks as in Claude Code. The note reaches the agent before the edit
@@ -178,7 +189,9 @@ that only held them are deleted).
 Any agent that speaks MCP gets the tools. Register the server, with `--cwd` pointing at
 the project when the agent starts MCP servers somewhere else:
 
-**VS Code's own chat** (outside the Agents window), in `.vscode/mcp.json`:
+**VS Code's chat.** With the Copilot harness, it reads Copilot's own MCP configuration,
+which `ahead init --agent copilot` writes. The older Local harness, which VS Code has
+deprecated and plans to remove in February 2027, reads `.vscode/mcp.json`:
 
 ```json
 {

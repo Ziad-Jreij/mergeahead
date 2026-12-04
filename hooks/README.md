@@ -133,21 +133,22 @@ safe to install at all.
 
 ## Two stages, and why
 
-Measured on a normal dev machine:
+Measured on Linux with Node 24 (December 2026; when the gate was designed, Node's
+startup alone took 43 ms):
 
 | | |
 |---|---|
-| `node -e ''` | **43 ms**, startup alone |
-| `node` + import the registry | **53 ms**, over the 50 ms budget before any work |
-| `grep -F -f` against 500 symbols | **6 ms** |
+| `node -e ''` | **18 ms**, startup alone |
+| `node` + import the registry | **19 ms**, before any work |
+| `grep -F -f` against 500 symbols | **4 ms** |
 
-A hook that boots Node on every edit cannot meet the budget however fast its
-matching is. So:
+Starting Node costs more than the whole shell gate before it has done anything, and
+every edit would pay it. So:
 
 | Stage | What | Cost | How often |
 |---|---|---|---|
-| 1 | `pre-edit.sh` greps `files.txt` and `symbols.txt`, exits | ~18 ms end to end | almost every edit |
-| 2 | `pre-edit.js` ranks and explains | ~92 ms end to end | only when something matched |
+| 1 | `pre-edit.sh` greps `files.txt` and `symbols.txt`, exits | ~2 ms with no `ahead up` running, ~9 to 12 ms with one | almost every edit |
+| 2 | `pre-edit.js` ranks and explains | ~46 ms end to end | only when something matched |
 
 Stage 1 does not parse the JSON. The symbols (or another agent's file path; the
 tool's `file_path` is absolute, so a repo-relative path appears inside it) would
@@ -178,7 +179,7 @@ alone opens the gate.
 `test/e2e.js` asserts it as a property over sample symbol/code pairs.
 
 **Asymmetry to keep in mind when changing either function:** a gate false
-positive costs one wasted 92 ms slow path. A gate false negative costs a missed
+positive costs one wasted slow path (~46 ms). A gate false negative costs a missed
 contract break, which is the whole product.
 
 ## The prevented-break log

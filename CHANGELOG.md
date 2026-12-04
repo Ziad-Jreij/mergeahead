@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Copilot: `COPILOT_ALLOW_ALL` now counts as on for every value Copilot accepts (`true`,
+  `1`, `yes`, `on`, `y`, in any case). Before, only `true` did, so with
+  `COPILOT_ALLOW_ALL=1` an overlap still asked, and Copilot turned the question into a
+  refusal.
+- Docs checked against each agent's current documentation: VS Code's Cleanup (not the
+  end of a session) removes an Agents window worktree, after committing its changes;
+  VS Code's chat now reads Copilot's MCP configuration; Grok Build's Terminal UI is not
+  covered by `--agent cursor`; Crystal is now Nimbalyst; foremerge does flag cross-file
+  conflicts that agents announce. Timings re-measured.
 - Docs: Windsurf is now Devin Desktop, and Gemini CLI's free and Google AI Pro/Ultra
   users moved to Antigravity CLI. [docs/agents.md](docs/agents.md#other-agents) gives
   their MCP configuration paths. Neither has Merge Ahead hooks yet.

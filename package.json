@@ -1,7 +1,7 @@
 {
   "name": "mergeahead",
   "version": "0.1.1",
-  "description": "Detect merge conflicts between parallel AI coding agents (Claude Code, Cursor, Codex) in git worktrees before they commit. Local, read-only, with an MCP server.",
+  "description": "Detect merge conflicts between parallel AI coding agents (Claude Code, Cursor, GitHub Copilot, Codex) in git worktrees before they commit. Local, read-only, with an MCP server.",
   "keywords": [
     "claude-code",
     "cursor",
@@ -22,7 +22,11 @@
     "mcp",
     "mcp-server",
     "developer-tools",
-    "cli"
+    "cli",
+    "github-copilot",
+    "copilot-hooks",
+    "grok-build",
+    "codex-hooks"
   ],
   "homepage": "https://github.com/Ziad-Jreij/mergeahead#readme",
   "bugs": {

@@ -91,8 +91,8 @@ in Claude Code, parallel agents in Cursor or the VS Code Agents window, or
 `ahead up` finds every worktree of the repository, including ones created while it
 runs, and prints the address of the dashboard.
 
-The command is `ahead`; `mergeahead` works too. Everything can be undone with
-`ahead init --remove`.
+The command is `ahead`; `mergeahead` works too. `ahead init --remove` undoes the
+setup, with the same `--agent` you installed with.
 
 ## What your agents see
 
@@ -200,9 +200,10 @@ described in [docs/agents.md](docs/agents.md).
 | Tool | How it works | Before an agent edits | Cross-file breaks |
 |---|---|---|---|
 | **Merge Ahead** | Reads every worktree's changes, committed or not, until they are merged | Compares lines: a note when another agent changed the same file, a question for you when the lines overlap, and the other agent's diff either way | Flagged |
-| **Worktree managers** (Conductor, Claude Squad, Vibe Kanban, Crystal) | Create and run agents in separate worktrees | No check; conflicts appear when you merge | Not flagged |
+| **Worktree managers** (Conductor, Claude Squad, Vibe Kanban, Nimbalyst) | Create and run agents in separate worktrees | No check; conflicts appear when you merge | Not flagged |
 | **[clash](https://github.com/clash-sh/clash)** | Checks the other worktrees before each edit in Claude Code, and simulates merges of their committed branches | Asks whenever another worktree has uncommitted changes to the file | Not flagged |
-| **[foremerge](https://github.com/naw103/foremerge)**, **[mcp_agent_mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust)** | Agents declare their intent or reserve files through MCP before they work | Depends on each agent declaring its work | Not flagged |
+| **[foremerge](https://github.com/naw103/foremerge)** | Agents announce what they are about to change through MCP, before they start | Depends on each agent announcing its work | Flagged when both agents announced the code they touch |
+| **[mcp_agent_mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust)** | Agents reserve files through MCP before they edit them | Depends on each agent reserving its files | Not flagged |
 
 Merge Ahead runs alongside any worktree manager. Like clash, it sees work that is
 committed on a branch but not merged yet, and notices when the main branch has moved
@@ -262,7 +263,7 @@ take locks, so an agent that forgets a step is still covered.
 
 **Will it slow my agents down?**
 No. The check before each edit takes about 2 ms when Merge Ahead is not running and
-about 7 ms when it is (measured on Linux), and needs no network.
+about 10 ms when it is (measured on Linux), and needs no network.
 
 **Will it block my agents?**
 It never blocks an edit on its own. Changes elsewhere in the same file produce a note
@@ -278,8 +279,8 @@ edit goes ahead, but the agent is briefed and can check files first
 **Does it work with GitHub Copilot and the VS Code Agents window?**
 Yes. `ahead up` sees the Agents window's worktrees like any others, and
 `ahead init --agent copilot` installs Copilot's hooks and the MCP server. Copilot's
-hooks cannot pass a note to the agent before an edit, so notes arrive right after it;
-an overlap still asks you first
+hooks cannot give the agent a note before an edit that goes ahead, so notes arrive
+right after it; an overlap still asks you first
 ([docs/agents.md](docs/agents.md#github-copilot)).
 
 **Does it work with Devin Desktop (formerly Windsurf) or Antigravity CLI?**

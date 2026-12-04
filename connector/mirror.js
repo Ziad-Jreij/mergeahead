@@ -10,7 +10,8 @@
 //   symbols.txt   plain newline-delimited symbol names
 //   state.json    the full registry with notes, branches, durability
 //
-// R3 sets a 50ms budget for the pre-edit hook. Measured on this machine:
+// R3 sets a 50ms budget for the pre-edit hook. Measured when this was designed
+// (current numbers, with a faster Node, are in hooks/README.md):
 //
 //   node -e ''                    43 ms     ← startup alone
 //   node + import the registry    53 ms     ← already over budget, no work done

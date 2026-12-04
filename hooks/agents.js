@@ -176,12 +176,16 @@ export function contextBeforeEdit(agent) {
 
 // Is there a person to answer an "ask"? Copilot turns an "ask" into a denial
 // when nobody can answer it (autopilot, the cloud agent), and Merge Ahead never
-// denies. COPILOT_ALLOW_ALL=true is the documented way to run Copilot without
-// prompts, so then the overlap is a note instead of a question. Codex does not
-// support "ask" in a hook yet: it marks the hook failed and runs the tool, so
-// the overlap is told to the agent, and shown to the person as a notice.
+// denies. COPILOT_ALLOW_ALL turns Copilot's prompts off (the same as
+// --allow-all), so then the overlap is a note instead of a question. Copilot
+// reads true, 1, yes, on or y as on, in any case, ignoring surrounding spaces
+// (its CLI command reference). Codex does not support "ask" in a hook yet: it
+// marks the hook failed and runs the tool, so the overlap is told to the
+// agent, and shown to the person as a notice.
+const COPILOT_ON = new Set(["true", "1", "yes", "on", "y"]);
+
 export function canAsk(agent, env = process.env) {
-  if (agent === "copilot") return String(env.COPILOT_ALLOW_ALL || "").toLowerCase() !== "true";
+  if (agent === "copilot") return !COPILOT_ON.has(String(env.COPILOT_ALLOW_ALL || "").trim().toLowerCase());
   if (agent === "codex") return false;
   return true;
 }

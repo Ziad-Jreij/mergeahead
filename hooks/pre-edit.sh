@@ -4,16 +4,16 @@
 # Runs before EVERY Edit/Write. Its job is to decide, as cheaply as possible,
 # that there is nothing to say — which is the answer almost every time.
 #
-# WHY THIS IS SHELL AND NOT NODE. Measured on a normal dev machine:
+# WHY THIS IS SHELL AND NOT NODE. Measured on Linux with Node 24 (Dec 2026):
 #
-#   node -e ''                       43 ms   <- startup alone
-#   node + import the registry       53 ms   <- over the 50ms budget, no work done
-#   grep -F -f against 500 symbols    6 ms
+#   node -e ''                       18 ms   <- startup alone (43 ms when first measured)
+#   node + import the registry       19 ms   <- no work done yet
+#   grep -F -f against 500 symbols    4 ms
 #
-# A hook that boots Node on every edit cannot meet the budget however fast its
-# matching is. So this script greps a precomputed symbol list and exits. Node is
+# Node's startup alone costs more than this whole gate, and every edit would
+# pay it. So this script greps a precomputed symbol list and exits. Node is
 # only started on the rare edit that mentions something (pre-edit.js), where
-# ~75ms is worth paying because there is genuinely something to report.
+# ~46 ms is worth paying because there is genuinely something to report.
 #
 # WE DELIBERATELY DO NOT PARSE THE JSON HERE. The symbols would have to appear
 # somewhere in the raw stdin for any match to be possible, so grepping the raw
