@@ -20,7 +20,7 @@ import { io } from "socket.io-client";
 process.env.ANTHROPIC_API_KEY = "";
 // The hooks tell agents apart by these (hooks/agents.js agentFrom, hooks/host.sh).
 // Running the tests from inside an agent or an editor must not change what they see.
-for (const k of ["AHEAD_AGENT", "CLAUDECODE", "COPILOT_CLI", "COPILOT_ALLOW_ALL", "CURSOR_VERSION"]) delete process.env[k];
+for (const k of ["AHEAD_AGENT", "CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "COPILOT_CLI", "COPILOT_ALLOW_ALL", "CURSOR_VERSION"]) delete process.env[k];
 delete process.env.AHEAD_TOKEN;
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const TMP = mkdtempSync(join(tmpdir(), "ahead-edge-"));

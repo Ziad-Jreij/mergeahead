@@ -22,14 +22,19 @@ export const AGENTS = ["claude", "cursor", "copilot", "codex"];
 // GitHub Copilot runs the Claude-format hooks in a repository's
 // .claude/settings.json, and Grok Build (formerly Cursor) those in
 // ~/.claude/settings.json too. COPILOT_CLI is set in Copilot's hook processes,
-// CURSOR_VERSION in Grok Build's (both seen in live runs, neither documented),
-// CLAUDECODE in Claude Code's. When the program has its own Merge Ahead hooks,
-// the gates stay silent instead (hooks/host.sh).
+// CURSOR_VERSION in Grok Build's (both seen in live runs, neither documented).
+// Claude Code sets CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_SESSION_ID in the
+// hooks it starts, which wins over an inherited COPILOT_CLI or CURSOR_VERSION.
+// CLAUDECODE does not decide: IDE extensions also set it in their integrated
+// terminals, so a Copilot CLI started from one has it too. When the program
+// has its own Merge Ahead hooks, the gates stay silent instead (hooks/host.sh).
+const startedByClaudeCode = (env) => Boolean(env.CLAUDE_CODE_CHILD_SESSION || env.CLAUDE_CODE_SESSION_ID);
+
 export function agentFrom(env = process.env) {
   const a = String(env.AHEAD_AGENT || "").toLowerCase();
   if (AGENTS.includes(a)) return a;
-  if (env.COPILOT_CLI && !env.CLAUDECODE) return "copilot";
-  if (env.CURSOR_VERSION && !env.CLAUDECODE) return "cursor";
+  if (env.COPILOT_CLI && !startedByClaudeCode(env)) return "copilot";
+  if (env.CURSOR_VERSION && !startedByClaudeCode(env)) return "cursor";
   return "claude";
 }
 

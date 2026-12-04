@@ -12,7 +12,7 @@ const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const TMP = mkdtempSync(join(tmpdir(), "ahead-agents-"));
 // The hooks tell agents apart by these (hooks/agents.js agentFrom, hooks/host.sh).
 // Running the tests from inside an agent or an editor must not change what they see.
-for (const k of ["AHEAD_AGENT", "CLAUDECODE", "COPILOT_CLI", "COPILOT_ALLOW_ALL", "CURSOR_VERSION"]) delete process.env[k];
+for (const k of ["AHEAD_AGENT", "CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "COPILOT_CLI", "COPILOT_ALLOW_ALL", "CURSOR_VERSION"]) delete process.env[k];
 let passed = 0;
 class CheckFailed extends Error {}
 function assert(cond, label) {
@@ -109,8 +109,10 @@ async function copilotCase() {
   assert(canAsk("copilot", {}) && !canAsk("copilot", { COPILOT_ALLOW_ALL: "true" }) && canAsk("claude", { COPILOT_ALLOW_ALL: "true" }), "with Copilot's prompts turned off, an overlap is a note, never a question nobody can answer");
   assert(["1", "YES", " on ", "y", "True"].every((v) => !canAsk("copilot", { COPILOT_ALLOW_ALL: v })), "every value Copilot reads as on turns the question into a note");
   assert(["false", "0", "no", "off", "n", ""].every((v) => canAsk("copilot", { COPILOT_ALLOW_ALL: v })), "every value Copilot reads as off keeps the question");
-  assert(agentFrom({ CURSOR_VERSION: "3.32" }) === "cursor" && agentFrom({ CURSOR_VERSION: "3.32", CLAUDECODE: "1" }) === "claude", "a Claude Code hook Grok Build (formerly Cursor) starts is answered in Cursor's format; Claude Code in Cursor's terminal is still Claude Code");
-  assert(agentFrom({ COPILOT_CLI: "1" }) === "copilot" && agentFrom({ COPILOT_CLI: "1", CLAUDECODE: "1" }) === "claude" && agentFrom({ AHEAD_AGENT: "copilot" }) === "copilot", "a hook Copilot starts is answered in Copilot's format, even from .claude/settings.json");
+  assert(agentFrom({ CURSOR_VERSION: "3.32" }) === "cursor" && agentFrom({ CURSOR_VERSION: "3.32", CLAUDECODE: "1", CLAUDE_CODE_CHILD_SESSION: "1" }) === "claude" && agentFrom({ CURSOR_VERSION: "3.32", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "s" }) === "claude", "a Claude Code hook Grok Build (formerly Cursor) starts is answered in Cursor's format; Claude Code in Cursor's terminal is still Claude Code");
+  assert(agentFrom({ COPILOT_CLI: "1" }) === "copilot" && agentFrom({ COPILOT_CLI: "1", CLAUDECODE: "1", CLAUDE_CODE_CHILD_SESSION: "1" }) === "claude" && agentFrom({ AHEAD_AGENT: "copilot" }) === "copilot", "a hook Copilot starts is answered in Copilot's format, even from .claude/settings.json");
+  assert(agentFrom({ COPILOT_CLI: "1", CLAUDECODE: "1" }) === "copilot" && agentFrom({ CURSOR_VERSION: "3.32", CLAUDECODE: "1" }) === "cursor", "CLAUDECODE alone (an IDE's terminal sets it) does not make another program's hook Claude Code's");
+  assert(agentFrom({ CLAUDECODE: "1" }) === "claude" && agentFrom({}) === "claude", "with no other program's signal, the format is Claude Code's");
   assert(callKey(native) === callKey({ ...native, toolResult: { ok: true } }) && callKey(native) === callKey({ session_id: "s", tool_use_id: "call_1" }), "a tool call has the same key before and after it runs, in either format");
   assert(callKey({ sessionId: "s", toolName: "edit", toolArgs: { a: 1 } }) !== callKey({ sessionId: "s", toolName: "edit", toolArgs: { a: 2 } }), "without a call id, the key comes from the arguments");
 }

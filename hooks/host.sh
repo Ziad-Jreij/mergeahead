@@ -13,14 +13,18 @@
 # agentFrom).
 #
 # The signals, seen in each program's hook environment: CURSOR_VERSION in Grok
-# Build's, COPILOT_CLI in Copilot's, CLAUDECODE in Claude Code's. AHEAD_AGENT
-# is set by our own wrappers in hooks/<agent>/. Only variable tests and, rarely,
-# one small file read: this runs on the gate's fast path.
+# Build's, COPILOT_CLI in Copilot's. Claude Code sets CLAUDE_CODE_CHILD_SESSION
+# and CLAUDE_CODE_SESSION_ID in the hooks it starts (code.claude.com/docs/en/env-vars),
+# so either one means Claude Code is running this hook even if one of the other
+# signals was inherited. CLAUDECODE is not enough: IDE extensions set it in
+# their integrated terminals, so a Copilot CLI started from one inherits it.
+# AHEAD_AGENT is set by our own wrappers in hooks/<agent>/. Only variable tests
+# and, rarely, one small file read: this runs on the gate's fast path.
 
 # True (0) when this run should stay silent.
 ahead_other_install_answers() {
   [ -z "${AHEAD_AGENT:-}" ] || return 1
-  [ -z "${CLAUDECODE:-}" ] || return 1
+  [ -z "${CLAUDE_CODE_CHILD_SESSION:-}${CLAUDE_CODE_SESSION_ID:-}" ] || return 1
   if [ -n "${COPILOT_CLI:-}" ]; then
     # COPILOT_HOOK_FILE in bin/setup.js.
     [ -f "${COPILOT_HOME:-$HOME/.copilot}/hooks/merge-ahead.json" ] && return 0

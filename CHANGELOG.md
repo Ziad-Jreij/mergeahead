@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A Copilot CLI or Grok Build started from an editor's terminal is no longer mistaken
+  for Claude Code. IDE extensions set `CLAUDECODE` in their terminals, and Merge Ahead
+  used it to recognise Claude Code, so with both `ahead init` and
+  `ahead init --agent copilot` a check could run twice. Claude Code is now recognised
+  by `CLAUDE_CODE_CHILD_SESSION` or `CLAUDE_CODE_SESSION_ID`, which it sets in the
+  hooks it starts.
 - Copilot: `COPILOT_ALLOW_ALL` now counts as on for every value Copilot accepts (`true`,
   `1`, `yes`, `on`, `y`, in any case). Before, only `true` did, so with
   `COPILOT_ALLOW_ALL=1` an overlap still asked, and Copilot turned the question into a

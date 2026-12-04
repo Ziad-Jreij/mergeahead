@@ -109,10 +109,12 @@ Node missing, a crash in the slow path) exits 0 silently.
 
 **Claude Code's hooks, started by another program.** Grok Build (formerly Cursor)
 runs the hooks in `~/.claude/settings.json`, and Copilot those in a repository's
-`.claude/` settings. [`host.sh`](host.sh) recognises them (`CURSOR_VERSION`,
-`COPILOT_CLI`, no `CLAUDECODE`): when that program has Merge Ahead's own hooks
+`.claude/` settings. [`host.sh`](host.sh) recognises them (`CURSOR_VERSION` or
+`COPILOT_CLI`, without `CLAUDE_CODE_CHILD_SESSION` or `CLAUDE_CODE_SESSION_ID`, which
+Claude Code sets in its own hooks): when that program has Merge Ahead's own hooks
 installed, the Claude Code hook stays silent; otherwise `agentFrom()` answers in that
-program's format.
+program's format. `CLAUDECODE` is not used for this, because IDE extensions also set
+it in their integrated terminals.
 
 Some agents (GitHub Copilot) refuse an edit when a hook exits non-zero or cannot be
 found. Their wrappers in `hooks/<agent>/` never `exec`, end in `exit 0`, and the
