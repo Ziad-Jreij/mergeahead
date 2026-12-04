@@ -34,12 +34,14 @@ auto-applies anything.
 - Connectors only run reading git commands (`diff`, `ls-files`, `rev-parse`,
   `worktree list`, `merge-base`, `branch --merged`, `config --get`).
 - Hooks may return context for the agent, and at most "ask" (`permissionDecision` in
-  Claude Code, `permission` in Cursor), which hands the decision to a human. Never
-  "deny", in any agent's format; never exit 2. Every error path exits 0 silently. A
+  Claude Code and Copilot, `permission` in Cursor), which hands the decision to a human.
+  Never "deny", in any agent's format; never exit 2. Every error path exits 0 silently
+  (Copilot denies the edit on any non-zero exit). Never "allow" in Copilot's format: it
+  could skip the user's own approval. A
   coordination tool must never be why someone can't edit a file.
 - Merge Ahead writes only to its own places: `.git/ahead-*` (agent mode state and logs),
   `~/.cache/ahead/` (hook mirror), and an agent's own config via `ahead init [--agent]`
-  (Claude Code settings, `~/.cursor`, `~/.codex`; with a backup, and `--remove`).
+  (Claude Code settings, `~/.cursor`, `~/.codex`, `~/.copilot`; with a backup, and `--remove`).
 
 If a change gives Merge Ahead the ability to act, stop. That is the agent's job, driven by
 a human who chose to.
@@ -76,8 +78,11 @@ hooks/
   session-start.sh/.js  SessionStart briefing
   crossfile.js          agent mode: an edit using code another agent re-signs elsewhere
   drift.js              agent mode: an edit on code that has changed on the main checkout
-  agents.js             per-agent input/output adapters (Claude Code, Cursor; pure)
-  cursor/               Cursor wrappers: set AHEAD_AGENT=cursor, call the shared scripts
+  post-edit.sh / .js    PostToolUse: hands over notes held for agents that can't read them before the edit
+  pending.js            notes held between pre- and post-edit (in the mirror dir)
+  agents.js             per-agent input/output adapters (Claude Code, Cursor, Copilot; pure)
+  patch.js              apply_patch text -> Claude-shaped edits (pure)
+  cursor/, copilot/     wrappers: set AHEAD_AGENT, call the shared scripts, always exit 0
 dashboard/index.html    single-file UI, no build step
 test/e2e.js             team mode, server, contracts, hooks, MCP (offline)
 test/agent-mode.js      agent mode end to end with real worktrees (offline)
@@ -150,7 +155,7 @@ current model IDs and API usage against Anthropic's docs before changing these.
 
 - ESM, Node 20+, two-space indent. No TypeScript, no bundler, no build step.
 - Pure modules stay pure (`gitDiff`, `privacy`, `worktrees`, `conflicts`' heuristic,
-  `hunks`, `symbols`, `access`, `registry`, `overlap`, `crossfile`, `hooks/agents`, `bin/setup`). Side effects
+  `hunks`, `symbols`, `access`, `registry`, `overlap`, `crossfile`, `hooks/agents`, `hooks/patch`, `bin/setup`). Side effects
   live in the `index.js` files and `bin/ahead.js`.
 - A new agent is an adapter, not a fork: see "Adding an agent" in `docs/agents.md`.
 - The pre-edit hook's common path must stay in shell and exit in a few milliseconds.

@@ -197,7 +197,7 @@ export function write(repoPath, snapshot, { me } = {}) {
 // `ahead up` stops keeps being warned about work that may since have landed.
 export function clear(repoPath) {
   const dir = mirrorDir(repoPath);
-  for (const f of ["state.json", "files.txt", "symbols.txt", "root"]) {
+  for (const f of ["state.json", "files.txt", "symbols.txt", "root", "pending.json"]) {
     try { rmSync(join(dir, f), { force: true }); } catch {}
   }
 }

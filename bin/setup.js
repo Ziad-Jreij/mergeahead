@@ -14,6 +14,7 @@ export const AGENTS = {
   claude: "Claude Code: hooks before every edit and at session start (asks you on an overlap)",
   cursor: "Cursor: hooks before every edit and at session start, plus the MCP tool",
   codex: "Codex CLI: the MCP tool, and a line in ~/.codex/AGENTS.md telling it to use it",
+  copilot: "GitHub Copilot (CLI and the VS Code Agents window): hooks before and after every edit and at session start, plus the MCP tool",
 };
 
 // ------------------------------------------------------------------ Claude Code
@@ -66,6 +67,36 @@ export function cursorHooks(config = {}, root, { remove = false } = {}) {
   return out;
 }
 
+// ------------------------------------------------------------------ GitHub Copilot
+//
+// Copilot loads every *.json in ~/.copilot/hooks/ ($COPILOT_HOME/hooks/) and
+// runs all of them, so Merge Ahead has a file of its own there: installing
+// writes it whole, removing deletes it, and no one else's hooks are touched.
+// Format: docs.github.com/en/copilot/reference/hooks-reference.
+//
+// Copilot DENIES an edit when a preToolUse hook exits non-zero, including
+// "command not found". So every command ends in `|| true`: if this install is
+// later removed without `ahead init --remove`, the hooks fail open, not shut.
+
+export const COPILOT_HOOK_FILE = "merge-ahead.json";
+// Copilot's tools that write files. A matcher must match the whole tool name.
+export const COPILOT_EDIT_TOOLS = "apply_patch|edit|create|str_replace_editor|str_replace|write";
+
+const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+export function copilotHooks(root) {
+  const run = (file) => `${shq(join(root, "hooks", "copilot", file))} || true`;
+  const hook = (file, extra = {}) => ({ type: "command", bash: run(file), timeoutSec: 5, ...extra });
+  return {
+    version: 1,
+    hooks: {
+      sessionStart: [hook("session-start.sh")],
+      preToolUse: [hook("pre-tool-use.sh", { matcher: COPILOT_EDIT_TOOLS })],
+      postToolUse: [hook("post-tool-use.sh", { matcher: COPILOT_EDIT_TOOLS })],
+    },
+  };
+}
+
 // ------------------------------------------------------------------ MCP, JSON style
 //
 // { mcpServers: { name: { command, args } } } - Cursor, Windsurf, Gemini CLI,
@@ -73,12 +104,14 @@ export function cursorHooks(config = {}, root, { remove = false } = {}) {
 
 export const MCP_NAME = "merge-ahead";
 
-export function mcpJson(config = {}, root, { remove = false, cwdArg = null } = {}) {
+// `extra`: fields one agent needs on top (Copilot: "type" and "tools").
+export function mcpJson(config = {}, root, { remove = false, cwdArg = null, extra = {} } = {}) {
   const out = structuredClone(config);
   const servers = { ...(out.mcpServers || {}) };
   delete servers[MCP_NAME];
   if (!remove) {
     servers[MCP_NAME] = {
+      ...extra,
       command: "node",
       args: [join(root, "bin", "ahead.js"), "mcp", ...(cwdArg ? ["--cwd", cwdArg] : [])],
     };

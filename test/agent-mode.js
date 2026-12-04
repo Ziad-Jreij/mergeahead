@@ -164,6 +164,8 @@ async function worktreeNamingCase() {
   assert(names[3] === "tmp" && names[4] === "tmp-2", "clashing names are made unique");
   assert(nestedIn(wts[0], wts).length === 1 && nestedIn(wts[1], wts).length === 0, "nested worktrees are found inside the main checkout");
   assert(repoIdFor("/w/shop") === "shop", "the room is named after the main checkout");
+  const agentsWindow = assignNames(parseWorktreeList("worktree /w/shop.worktrees/fix-login\nHEAD fff\nbranch refs/heads/agents/fix-login\n"));
+  assert(agentsWindow[0].name === "fix-login", "VS Code Agents window worktrees (<repo>.worktrees/<task>) are named after their folder");
 }
 
 async function guardLogicCase() {
@@ -359,6 +361,35 @@ async function aheadUpCase() {
     assert(cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py") }, "c5", "Read")) === null, "Cursor: reading a file is not an edit");
     const cBrief = cursor("session-start.sh", { hook_event_name: "sessionStart", conversation_id: "c6", workspace_roots: [search] });
     assert(cBrief?.additional_context?.includes("`billing`"), "Cursor: a new session starts knowing what billing is changing");
+
+    // GitHub Copilot (CLI, VS Code Agents window): edits arrive as apply_patch
+    // text, and preToolUse output is only a permission decision, so what the
+    // agent should read is held and handed over by postToolUse.
+    const copilot = (script, payload, extra = {}) => {
+      const e = { ...env, PWD: base, AHEAD_GUARD: "" };
+      delete e.COPILOT_ALLOW_ALL;
+      Object.assign(e, extra);
+      const res = execFileSync("bash", [join(ROOT, "hooks", "copilot", script)], { cwd: base, input: JSON.stringify(payload), env: e, encoding: "utf8" });
+      return res.trim() ? JSON.parse(res) : null;
+    };
+    const patch = (body) => `*** Begin Patch\n*** Update File: ${join(search, "src/auth.py")}\n${body}\n*** End Patch\n`;
+    const pEdit = (id, body, tool = "apply_patch") => ({ sessionId: "p", timestamp: 1, cwd: base, toolCallId: id, toolName: tool, toolArgs: patch(body) });
+    const after = (pre) => copilot("post-tool-use.sh", { ...pre, toolResult: { resultType: "success", textResultForLlm: "ok" } });
+    const onBilling = pEdit("p1", "@@\n-def login(user, password):\n+def login(user, password, *, otp=None):\n     if not user:");
+    const pHard = copilot("pre-tool-use.sh", onBilling);
+    assert(pHard?.permissionDecision === "ask" && /billing/.test(pHard.permissionDecisionReason) && Object.keys(pHard).length === 2, "Copilot: a patch on another agent's lines asks the human, in Copilot's format");
+    assert(/strict=False/.test(after(onBilling)?.additionalContext || ""), "Copilot: after the edit, the agent is shown billing's actual change");
+    assert(after(onBilling) === null, "Copilot: what was held is handed over once");
+    const elsewhere = pEdit("p2", "@@\n def logout(user):\n-    user.session = None\n+    user.session = None\n+    user.token = None");
+    assert(copilot("pre-tool-use.sh", elsewhere) === null, "Copilot: an edit elsewhere in the file says nothing before it runs (never 'allow')");
+    assert(/different part of the file/.test(after(elsewhere)?.additionalContext || ""), "Copilot: the note reaches the agent after the edit");
+    const compat = { hook_event_name: "PreToolUse", session_id: "p", cwd: search, tool_use_id: "p3", tool_name: "Edit", tool_input: patch("@@\n-def login(user, password):\n+def login(u, p):") };
+    assert(copilot("pre-tool-use.sh", compat)?.permissionDecision === "ask", "Copilot's Claude-format input (a .claude/settings.json hook) asks the same");
+    const auto = copilot("pre-tool-use.sh", pEdit("p4", "@@\n-def login(user, password):\n+def login(user):"), { COPILOT_ALLOW_ALL: "true" });
+    assert(auto === null && /billing/.test(after(pEdit("p4", ""))?.additionalContext || ""), "Copilot with prompts off: no question nobody can answer; the agent is told after the edit");
+    assert(copilot("pre-tool-use.sh", { ...pEdit("p5", ""), toolName: "view", toolArgs: { path: join(search, "src/auth.py") } }) === null, "Copilot: viewing a file is not an edit");
+    const pBrief = copilot("session-start.sh", { sessionId: "p6", timestamp: 1, cwd: search, source: "new" });
+    assert(pBrief?.additionalContext?.includes("`billing`"), "Copilot: a new session starts knowing what billing is changing");
 
     // Cross-file: billing re-signed login() in auth.py (strict=False); search
     // writes a new file that calls it. Git would merge both; the agent is told.

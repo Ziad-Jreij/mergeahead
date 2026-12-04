@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **GitHub Copilot**, in the Copilot CLI and the VS Code Agents window:
+  `ahead init --agent copilot` installs hooks before and after every edit and at
+  session start, the MCP server and a line in Copilot's instructions. An edit on
+  another agent's lines asks you first. Copilot's hooks cannot pass a note to the agent
+  before an edit, so the other agent's diff and same-file notes reach it right after.
+  Edits sent as patches (`apply_patch`) are read file by file.
+- **VS Code Agents window worktrees** (`<repo>.worktrees/<task>`) are named after their
+  folder, like Claude Code's.
+
 ## 0.1.1
 
 No change to what Merge Ahead does. This release updates what npm shows and fixes one

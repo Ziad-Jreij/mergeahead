@@ -2,7 +2,7 @@
 // ahead — see collisions between your parallel coding agents before they're commits.
 //
 //   ahead up                 watch every worktree of this repo (agent mode)
-//   ahead init [--agent claude|cursor|codex] [--project]   let agents see each other (--remove to undo)
+//   ahead init [--agent claude|cursor|codex|copilot] [--project]   let agents see each other (--remove to undo)
 //   ahead mcp                MCP server for an agent (auto-detects its worktree)
 //   ahead connect …          team mode: one connector for one working tree
 //   ahead server             team mode: the sync server on its own
@@ -16,7 +16,7 @@ import { dirname, join, relative, resolve } from "path";
 import { fileURLToPath } from "url";
 import { homedir } from "os";
 import { createInterface } from "readline";
-import { AGENTS, claudeSettings, cursorHooks, mcpJson, markedBlock, codexToml, AGENT_INSTRUCTIONS, MCP_NAME } from "./setup.js";
+import { AGENTS, claudeSettings, cursorHooks, copilotHooks, COPILOT_HOOK_FILE, mcpJson, markedBlock, codexToml, AGENT_INSTRUCTIONS, MCP_NAME } from "./setup.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -57,12 +57,14 @@ ${bold("Agent mode")} (one machine, several agents in git worktrees)
   ahead up [--port 4000] [--guard ask|warn|off] [--verbose]
       Watch every worktree of the current repository. New worktrees are picked
       up automatically. Opens nothing, writes nothing to your repo.
-  ahead init [--agent claude|cursor|codex] [--project] [--remove]
+  ahead init [--agent claude|cursor|codex|copilot] [--project] [--remove]
       Let each agent see the others. Default: Claude Code, in your user settings.
-      --agent cursor: Cursor's hooks and MCP server (~/.cursor).
-      --agent codex:  Codex's MCP server and instructions (~/.codex).
+      --agent cursor:  Cursor's hooks and MCP server (~/.cursor).
+      --agent codex:   Codex's MCP server and instructions (~/.codex).
+      --agent copilot: GitHub Copilot's hooks and MCP server (~/.copilot), for
+                       Copilot CLI and the VS Code Agents window.
       --project: Claude Code only, this repo's .claude/settings.local.json.
-      Other agents (Copilot, Windsurf, Gemini CLI...): docs/agents.md
+      Other agents (Windsurf, Gemini CLI...): docs/agents.md
   ahead mcp [--cwd <dir>]
       MCP server for an agent (check_files and more). For Claude Code:
       claude mcp add --scope user merge-ahead -- node ${join(ROOT, "bin", "ahead.js")} mcp
@@ -137,7 +139,8 @@ function anyAgentSetUp(repoRoot) {
     [join(claudeDir(), "settings.json"), join(repoRoot, ".claude", "settings.local.json"), join(repoRoot, ".claude", "settings.json")]
       .some((f) => has(f, "hooks/pre-edit.sh")) ||
     has(join(cursorDir(), "hooks.json"), "hooks/cursor/") ||
-    has(join(codexDir(), "config.toml"), MCP_NAME)
+    has(join(codexDir(), "config.toml"), MCP_NAME) ||
+    existsSync(join(copilotDir(), "hooks", COPILOT_HOOK_FILE))
   );
 }
 
@@ -248,7 +251,7 @@ async function up(flags) {
     console.log(`  Guard       ${guard === "ask" ? "asks you when an edit overlaps another agent's lines" : guard === "warn" ? "warns agents, never asks" : "off"}`);
     if (!anyAgentSetUp(mainPath)) {
       console.log("");
-      console.log(`  ${yellow("!")} Agents can't see each other yet. Run once: ${bold("ahead init")} ${dim("(Claude Code)")}, ${bold("ahead init --agent cursor")} or ${bold("--agent codex")}`);
+      console.log(`  ${yellow("!")} Agents can't see each other yet. Run once: ${bold("ahead init")} ${dim("(Claude Code)")}, or ${bold("ahead init --agent cursor")}, ${bold("codex")} or ${bold("copilot")}`);
     }
     if (n < 2) {
       console.log("");
@@ -292,11 +295,12 @@ async function up(flags) {
 // ahead init
 // ---------------------------------------------------------------------------
 
-// Each agent's config files, overridable for tests (CLAUDE_CONFIG_DIR and
-// CODEX_HOME are the agents' own variables).
+// Each agent's config files, overridable for tests (CLAUDE_CONFIG_DIR,
+// CODEX_HOME and COPILOT_HOME are the agents' own variables).
 const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 const cursorDir = () => process.env.AHEAD_CURSOR_HOME || join(homedir(), ".cursor");
 const codexDir = () => process.env.CODEX_HOME || join(homedir(), ".codex");
+const copilotDir = () => process.env.COPILOT_HOME || join(homedir(), ".copilot");
 
 function readJson(file) {
   if (!existsSync(file)) return {};
@@ -329,7 +333,7 @@ function init(flags) {
     fail(`--agent must be one of: ${Object.keys(AGENTS).join(", ")}. For other agents see docs/agents.md.`);
   }
   if (flags.project && agent !== "claude") {
-    fail("--project is only for Claude Code. Cursor and Codex hooks point at this install, so they live in your user config.");
+    fail("--project is only for Claude Code. Other agents' hooks point at this install, so they live in your user config.");
   }
   const done = (file, what) => console.log(`${green("✓")} ${remove ? "Removed" : "Installed"} ${what} ${remove ? "from" : "in"} ${file}`);
   const nothing = (file) => console.log(`${green("✓")} Nothing to remove (${file} does not exist).`);
@@ -382,6 +386,28 @@ function init(flags) {
     if (a) done(config, `the ${MCP_NAME} MCP server`);
     if (b) done(notes, "the instruction to check files before editing");
     if (!remove) console.log(dim("  Codex has no pre-edit hook here, so it checks when its instructions tell it to."));
+  }
+
+  if (agent === "copilot") {
+    // Our own file in Copilot's hooks folder: written whole, deleted on remove.
+    const hooksFile = join(copilotDir(), "hooks", COPILOT_HOOK_FILE);
+    const mcpFile = join(copilotDir(), "mcp-config.json");
+    const notes = join(copilotDir(), "copilot-instructions.md");
+    const read = (f) => (existsSync(f) ? readFileSync(f, "utf8") : "");
+    const a = save(hooksFile, remove ? "" : copilotHooks(ROOT), { remove });
+    const b = save(mcpFile, mcpJson(readJson(mcpFile), ROOT, { remove, extra: { type: "stdio", tools: ["*"] } }), { remove });
+    const c = save(notes, markedBlock(read(notes), AGENT_INSTRUCTIONS, { remove, markdown: true }), { remove });
+    if (!a && !b && !c) return nothing(hooksFile);
+    if (a) done(hooksFile, "Merge Ahead's Copilot hooks");
+    if (b) done(mcpFile, `the ${MCP_NAME} MCP server`);
+    if (c) done(notes, "the instruction to check files before editing");
+    if (!remove) {
+      console.log(dim("  preToolUse:   an edit on another agent's lines asks you first."));
+      console.log(dim("  postToolUse:  any other note for the agent arrives right after its edit"));
+      console.log(dim("                (Copilot passes context to the model only after a tool runs)."));
+      console.log(dim("  sessionStart: each agent starts knowing what the others are changing."));
+      console.log(dim("  Start a new Copilot session to load them. Works in Copilot CLI and the VS Code Agents window."));
+    }
   }
 
   if (!remove) {
@@ -496,14 +522,17 @@ async function doctor() {
   const claude = claudeFiles.find((f) => { try { return readFileSync(f, "utf8").includes("hooks/pre-edit.sh"); } catch { return false; } });
   const cursor = (() => { try { return readFileSync(join(cursorDir(), "hooks.json"), "utf8").includes("hooks/cursor/"); } catch { return false; } })();
   const codex = (() => { try { return readFileSync(join(codexDir(), "config.toml"), "utf8").includes(MCP_NAME); } catch { return false; } })();
+  const copilot = existsSync(join(copilotDir(), "hooks", COPILOT_HOOK_FILE));
   if (claude) ok(`Claude Code hooks installed (${claude})`);
   if (cursor) ok(`Cursor hooks installed (${join(cursorDir(), "hooks.json")}); restart Cursor after installing`);
   if (codex) ok(`Codex MCP server installed (${join(codexDir(), "config.toml")})`);
-  if (!claude && !cursor && !codex) {
+  if (copilot) ok(`Copilot hooks installed (${join(copilotDir(), "hooks", COPILOT_HOOK_FILE)}); start a new Copilot session after installing`);
+  if (!claude && !cursor && !codex && !copilot) {
     problems++;
-    bad("no agent is set up to receive warnings", "Run once: ahead init (Claude Code), ahead init --agent cursor, or --agent codex");
+    bad("no agent is set up to receive warnings", "Run once: ahead init (Claude Code), or ahead init --agent cursor, codex or copilot");
   }
-  const scripts = ["hooks/pre-edit.sh", "hooks/session-start.sh", "hooks/cursor/pre-tool-use.sh", "hooks/cursor/session-start.sh"];
+  const scripts = ["hooks/pre-edit.sh", "hooks/session-start.sh", "hooks/post-edit.sh", "hooks/cursor/pre-tool-use.sh", "hooks/cursor/session-start.sh",
+    "hooks/copilot/pre-tool-use.sh", "hooks/copilot/post-tool-use.sh", "hooks/copilot/session-start.sh"];
   const broken = scripts.filter((f) => !hookOk(join(ROOT, f)));
   if (broken.length) { problems++; bad(`hook scripts missing or not executable: ${broken.join(", ")}`, `chmod +x ${broken.map((f) => join(ROOT, f)).join(" ")}`); }
   else ok("hook scripts present and executable");

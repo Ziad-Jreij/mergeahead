@@ -3,7 +3,7 @@
 <p align="center">
   <b>Catch overlapping edits and cross-file breaks between parallel coding agents, before they commit.</b><br>
   A live, read-only radar for git worktrees. No locks, nothing for the agents to declare.<br>
-  Works with Claude Code, Cursor, Codex and any MCP agent.
+  Works with Claude Code, Cursor, GitHub Copilot, Codex and any MCP agent.
 </p>
 
 <p align="center">
@@ -69,6 +69,7 @@ Then, once, connect your coding agent:
 ```bash
 ahead init                    # Claude Code
 ahead init --agent cursor     # Cursor
+ahead init --agent copilot    # GitHub Copilot (CLI and the VS Code Agents window)
 ahead init --agent codex      # Codex CLI
 ```
 
@@ -85,7 +86,8 @@ cross-file use and agent behind main, and exits 1 when something will conflict, 
 also works in a script or a CI step (`ahead status --json` for the details).
 
 Start your agents the way you normally do, each in its own worktree: `claude -w sso`
-in Claude Code, parallel agents in Cursor, or `git worktree add` with any agent.
+in Claude Code, parallel agents in Cursor or the VS Code Agents window, or
+`git worktree add` with any agent.
 `ahead up` finds every worktree of the repository, including ones created while it
 runs, and prints the address of the dashboard.
 
@@ -185,11 +187,12 @@ Data shapes, socket events and design notes: [docs/how-it-works.md](docs/how-it-
 |---|:-:|:-:|:-:|:-:|---|
 | Claude Code | ✅ | ✅ | ✅ | ✅ | `ahead init` |
 | Cursor | ✅ | ✅ | where Cursor supports it | ✅ | `ahead init --agent cursor` |
+| GitHub Copilot (CLI, VS Code Agents window) | ✅ | ✅ | ✅ | ✅ | `ahead init --agent copilot` |
 | Codex CLI | ✅ | through its instructions | | ✅ | `ahead init --agent codex` |
-| Copilot, Windsurf, Gemini CLI, any MCP client | ✅ | through its instructions | | ✅ | [docs/agents.md](docs/agents.md) |
+| Windsurf, Gemini CLI, any MCP client | ✅ | through its instructions | | ✅ | [docs/agents.md](docs/agents.md) |
 
 Merge Ahead only reads git, so it works whatever created the worktrees: Claude Code,
-Cursor, Conductor or plain `git worktree`. What each agent can and cannot do is
+Cursor, the VS Code Agents window, Conductor or plain `git worktree`. What each agent can and cannot do is
 described in [docs/agents.md](docs/agents.md).
 
 ## How it compares
@@ -272,6 +275,13 @@ hook format is less documented than Claude Code's, so if your version behaves
 differently, `ahead debug on` records exactly what it sends
 ([docs/agents.md](docs/agents.md#checking-what-your-agent-sends)).
 
+**Does it work with GitHub Copilot and the VS Code Agents window?**
+Yes. `ahead up` sees the Agents window's worktrees like any others, and
+`ahead init --agent copilot` installs Copilot's hooks and the MCP server. Copilot's
+hooks cannot pass a note to the agent before an edit, so notes arrive right after it;
+an overlap still asks you first
+([docs/agents.md](docs/agents.md#github-copilot)).
+
 **Does Merge Ahead send my code anywhere?**
 No. Everything runs on `127.0.0.1`. Diffs leave your machine only if you set
 `ANTHROPIC_API_KEY`, and files that hold secrets never share their content.
@@ -280,8 +290,8 @@ No. Everything runs on `127.0.0.1`. Diffs leave your machine only if you set
 Yes, it is MIT licensed. The optional AI layer uses your own Anthropic API key.
 
 **How do I remove it?**
-Stop `ahead up` with Ctrl-C and run `ahead init --remove`, adding `--agent cursor` or
-`--agent codex` for those. Then `npm uninstall -g mergeahead`. Nothing else is installed.
+Stop `ahead up` with Ctrl-C and run `ahead init --remove`, adding `--agent cursor`,
+`--agent copilot` or `--agent codex` for those. Then `npm uninstall -g mergeahead`. Nothing else is installed.
 
 ## Team mode
 

@@ -27,7 +27,8 @@ import { readFileSync, writeFileSync, renameSync } from "fs";
 import { join } from "path";
 import { fromEntries, match } from "../server/registry.js";
 import { append, excerpt } from "../connector/eventlog.js";
-import { agentFrom, normalizePreEdit, renderPreEdit } from "./agents.js";
+import { agentFrom, normalizePreEdit, renderPreEdit, contextBeforeEdit, canAsk, callKey } from "./agents.js";
+import { hold } from "./pending.js";
 
 const MAX_SHOWN = 3;
 
@@ -140,18 +141,35 @@ async function main() {
   } catch {
     return; // malformed input is not our problem to report
   }
-  // Cursor (and any other adapted agent) arrives in Claude Code's shape.
+  // Cursor and Copilot arrive in Claude Code's shape. A Copilot patch over
+  // several files is several edits, each checked.
   const agent = agentFrom();
-  payload = normalizePreEdit(agent, payload);
-  if (!payload) return;
+  const original = payload;
+  const edits = [].concat(normalizePreEdit(agent, payload) || []);
+  if (!edits.length) return;
 
-  const repo = process.argv[2] || payload.cwd || process.cwd();
+  const repo = process.argv[2] || edits[0].cwd || process.cwd();
   const state = read(repo);
   if (!state) return;
 
+  const sections = [];
+  let ask = null;
+  for (const edit of edits) ask = check(repo, state, edit, sections) || ask;
+
+  // Nobody to answer (Copilot without prompts): the overlap is a note instead.
+  if (ask && !canAsk(agent)) ask = null;
+  const context = sections.join("\n\n");
+  // Copilot hears the context after the edit (hooks/post-edit.js).
+  if (context && !contextBeforeEdit(agent)) hold(repo, callKey(original), context);
+  const out = renderPreEdit(agent, { context, ask });
+  if (out) process.stdout.write(out);
+}
+
+// Every check for one edit. Adds its messages to `sections`; returns the
+// question for the human, if there is one.
+function check(repo, state, payload, sections) {
   const toolName = payload.tool_name || "";
   const input = payload.tool_input || {};
-  const sections = [];
   let ask = null;
 
   // 1. Contracts in flight on other branches (team mode's catch).
@@ -234,8 +252,7 @@ async function main() {
     }
   }
 
-  const out = renderPreEdit(agent, { context: sections.join("\n\n"), ask });
-  if (out) process.stdout.write(out);
+  return ask;
 }
 
 main().catch(() => {

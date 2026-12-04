@@ -1,4 +1,4 @@
-# Using Merge Ahead with Claude Code, Cursor, Codex and MCP agents
+# Using Merge Ahead with Claude Code, Cursor, Copilot, Codex and MCP agents
 
 Merge Ahead watches git worktrees, so the dashboard, the terminal feed and collision
 detection work whatever agent is doing the editing. What differs between agents is how
@@ -8,8 +8,9 @@ much of that reaches the agent *before* it edits:
 |---|:-:|:-:|:-:|:-:|
 | [Claude Code](#claude-code) | ✅ hook | ✅ hook | ✅ | ✅ |
 | [Cursor](#cursor) | ✅ hook | ✅ hook | see below | ✅ |
+| [GitHub Copilot](#github-copilot) (CLI, VS Code Agents window) | ✅ hook | ✅ hook (the note arrives after the edit) | ✅ | ✅ |
 | [Codex CLI](#codex-cli) | | when told to (instructions) | | ✅ |
-| [Copilot, Windsurf, Gemini CLI, …](#other-agents) | | when told to | | ✅ |
+| [Windsurf, Gemini CLI, …](#other-agents) | | when told to | | ✅ |
 
 In every agent the strongest thing Merge Ahead does is hand a decision to you. It never
 blocks an edit.
@@ -63,6 +64,67 @@ Things to know:
 If something doesn't fire, run `ahead doctor` first, then [check what Cursor sends](#checking-what-your-agent-sends).
 Undo: `ahead init --agent cursor --remove`.
 
+## GitHub Copilot
+
+```bash
+ahead init --agent copilot # ~/.copilot/hooks/, mcp-config.json, copilot-instructions.md
+```
+
+This covers the Copilot CLI and the Copilot agent in the
+[VS Code Agents window](#the-vs-code-agents-window), which runs the same engine. It
+installs (under `$COPILOT_HOME` when that is set):
+
+- `~/.copilot/hooks/merge-ahead.json`, a hook file of its own. Copilot runs every file
+  in that folder, so no one else's hooks are touched, and `--remove` deletes it;
+- a **preToolUse** hook on the tools that write files (`apply_patch`, `edit`, `create`
+  and their variants), with the same checks as in Claude Code. Copilot sends most edits
+  as a patch; the adapter reads every file in it;
+- a **postToolUse** hook on the same tools, and a **sessionStart** hook with the briefing;
+- the **MCP server** `merge-ahead` in `~/.copilot/mcp-config.json`, and a short block in
+  `~/.copilot/copilot-instructions.md` telling Copilot to call `check_files`.
+
+Things to know:
+
+- **Notes arrive after the edit.** Copilot's preToolUse hook can only allow, deny or
+  ask; it cannot pass text to the agent. So an overlap asks you before the edit, with
+  the reason, and everything the agent should read (the other agent's diff, a note
+  about the same file) is handed to it by the postToolUse hook right after the edit.
+  It never answers "allow", which could skip an approval you would otherwise see.
+- **Approvals turned off.** When every tool is pre-approved (`--allow-all`,
+  autopilot), Copilot has no one to ask and may treat "ask" as a refusal. With
+  `COPILOT_ALLOW_ALL=true` set, Merge Ahead does not ask at all and only tells the
+  agent. In other unattended setups, start Merge Ahead with `ahead up --guard warn`.
+- **Failing open.** Copilot refuses an edit when a preToolUse hook fails. Every hook
+  Merge Ahead installs ends in `|| true` and its scripts exit 0 on every path, so an
+  error, or an install that was deleted without `--remove`, never stops an edit.
+- **Repository hooks.** Copilot also runs the hooks in a repository's
+  `.claude/settings.json`. If you used `ahead init --project`, Copilot runs those too,
+  and gets its answers in its own format.
+
+Undo: `ahead init --agent copilot --remove`.
+
+## The VS Code Agents window
+
+The [Agents window](https://code.visualstudio.com/docs/agents/run/agents-window) runs
+several agent sessions side by side. With worktree isolation on (the
+`sessions.useWorktree` setting), each session gets a real git worktree in
+`<repo>.worktrees/<task>`, on a branch `agents/<task>`. `ahead up` finds them like any
+other worktree and names each participant after its folder.
+
+What reaches each agent depends on its harness:
+
+- **Copilot**: everything in [GitHub Copilot](#github-copilot), after
+  `ahead init --agent copilot`.
+- **Claude**: runs on the Claude Agent SDK, which reads Claude Code's hook settings.
+  Set up with `ahead init`, as for Claude Code. This harness has not been tested with
+  Merge Ahead yet; if its hooks don't fire, `ahead debug on` shows what it sends.
+- **Codex**: as in [Codex CLI](#codex-cli): the MCP tool and instructions, no hooks.
+
+When a session ends, VS Code removes its worktree folder but keeps the branch, so
+`ahead up` stops showing that work. Unmerged work on those branches can still collide
+with what the others are doing: check `git branch --no-merged` before starting new
+sessions on the same code.
+
 ## Codex CLI
 
 ```bash
@@ -82,7 +144,7 @@ them are deleted).
 Any agent that speaks MCP gets the tools. Register the server, with `--cwd` pointing at
 the project when the agent starts MCP servers somewhere else:
 
-**VS Code and GitHub Copilot**, in `.vscode/mcp.json`:
+**VS Code's own chat** (outside the Agents window), in `.vscode/mcp.json`:
 
 ```json
 {
@@ -153,11 +215,15 @@ you're done. If an agent sends a shape the adapter doesn't read, an issue with o
 1. **Adapter** in [`hooks/agents.js`](../hooks/agents.js): translate the agent's hook
    input into Claude Code's `PreToolUse` shape (`tool_name`, `tool_input.file_path`,
    `old_string`/`new_string`/`content`/`edits`), and the verdict back into what the
-   agent reads. Never map anything to a deny.
+   agent reads. Never map anything to a deny, and never to an allow that could skip
+   the user's own approval. If the agent cannot take context before an edit, say so in
+   `contextBeforeEdit` and add a post-edit hook, as for Copilot.
 2. **Wrappers** in `hooks/<agent>/` that set `AHEAD_AGENT` and call the shared
-   `pre-edit.sh` / `session-start.sh`.
+   `pre-edit.sh` / `session-start.sh` (and `post-edit.sh`). They must exit 0 whatever
+   happens: some agents treat a failing hook as a refusal. Edits sent as patch text
+   can go through [`hooks/patch.js`](../hooks/patch.js).
 3. **Installer** in [`bin/setup.js`](../bin/setup.js): a pure function from the
    agent's config to the new config, idempotent, with a removal that restores the
    original exactly; wire it into `ahead init --agent` in `bin/ahead.js`.
 4. **Tests**: input/output shapes in `test/agents.js`, and a real hook run against
-   `ahead up` in `test/agent-mode.js` (see the Cursor checks there).
+   `ahead up` in `test/agent-mode.js` (see the Cursor and Copilot checks there).

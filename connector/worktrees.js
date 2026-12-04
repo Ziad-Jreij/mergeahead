@@ -4,6 +4,7 @@
 // worktree becomes one participant in the room, named so a human recognises it:
 //
 //   .claude/worktrees/billing   (Claude Code's `claude -w billing`)  -> "billing"
+//   ../app.worktrees/fix-login  (the VS Code Agents window)          -> "fix-login"
 //   ../app-search on branch feature/search                           -> "feature/search"
 //   the main checkout on main                                        -> "main"
 //
@@ -83,7 +84,9 @@ const CLAUDE_WORKTREES = `${sep}.claude${sep}worktrees${sep}`;
 // A readable, stable name for one worktree.
 export function nameFor(wt) {
   let name;
-  if (wt.path.includes(CLAUDE_WORKTREES)) name = basename(wt.path);
+  // Claude Code: <repo>/.claude/worktrees/<name>. The VS Code Agents window:
+  // <repo>.worktrees/<task>, on branch agents/<task>. The folder is the name.
+  if (wt.path.includes(CLAUDE_WORKTREES) || basename(dirname(wt.path)).endsWith(".worktrees")) name = basename(wt.path);
   else if (wt.branch) name = wt.branch;
   else name = basename(wt.path);
   return name.replace(/\s+/g, "-") || "worktree";

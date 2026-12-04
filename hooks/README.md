@@ -3,8 +3,8 @@
 How Merge Ahead reaches a coding agent. Two hooks read a local mirror that the
 connector keeps current. They never touch the network, and they stay silent in any
 repository where Merge Ahead isn't running. This page describes them in Claude Code;
-Cursor runs the same scripts through `hooks/cursor/` (see [docs/agents.md](../docs/agents.md)
-for every agent).
+Cursor and GitHub Copilot run the same scripts through `hooks/cursor/` and
+`hooks/copilot/` (see [docs/agents.md](../docs/agents.md) for every agent).
 
 ## Install
 
@@ -41,7 +41,8 @@ file it can't parse. What it adds:
 
 Each hook finds its mirror from the session's own directory first, then from
 `${CLAUDE_PROJECT_DIR}`, so it works in `claude -w` worktree sessions. A hook started
-outside any watched worktree (Cursor's) finds it from the edited file's path instead.
+outside any watched worktree (Cursor's, Copilot's) finds it from the edited file's path
+instead, including a path inside a patch (`*** Update File: <path>`).
 When no connector is running at all, the gate exits before reading its input.
 
 ## What the pre-edit hook checks
@@ -101,6 +102,19 @@ escalation is `"ask"` on an overlapping edit, which hands the decision to a pers
 and it is never deduplicated: if the agent retries an edit you refused, you're asked
 again. Every failure mode (no connector, no mirror, corrupt mirror, malformed input,
 Node missing, a crash in the slow path) exits 0 silently.
+
+Some agents (GitHub Copilot) refuse an edit when a hook exits non-zero or cannot be
+found. Their wrappers in `hooks/<agent>/` never `exec`, end in `exit 0`, and the
+installed command ends in `|| true`.
+
+## When the agent cannot read a note before the edit
+
+Copilot's preToolUse output is a permission decision and nothing else. For an agent
+like that, `contextBeforeEdit()` in [`agents.js`](agents.js) is false: `pre-edit.js`
+still asks on an overlap, but stores the note in the mirror's `pending.json`, keyed by
+the session and tool call. `post-edit.sh` (a one-glob gate, then
+[`post-edit.js`](post-edit.js)) hands it to the agent after the edit and deletes it.
+Entries expire after ten minutes.
 
 A coordination tool that can stop you editing your own file gets uninstalled the
 first time it is wrong, and it would break the read-only boundary that makes it

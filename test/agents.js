@@ -58,10 +58,61 @@ async function adapterCase() {
   assert(sessionDir("cursor", { workspace_roots: ["/w"] }) === "/w" && sessionDir("claude", { cwd: "/c" }) === "/c", "the session directory comes from each agent's own field");
 }
 
+// GitHub Copilot (CLI and the VS Code Agents window). The payload shapes are
+// the ones Copilot sent in a live VS Code Agents window session.
+async function copilotCase() {
+  const { normalizePreEdit, renderPreEdit, renderSessionStart, renderPostEdit, agentFrom, canAsk, contextBeforeEdit, callKey } = await import("../hooks/agents.js");
+  const { parsePatch, patchEdits, isPatch } = await import("../hooks/patch.js");
+
+  // The patch format.
+  const update = "*** Begin Patch\n*** Update File: /w/src/auth.py\n@@\n def login(email: str, password: str) -> User | None:\n+    if not email:\n+        raise ValueError(\"email cannot be empty\")\n+\n     user = users.find_by_email(email)\n*** End Patch\n";
+  const [u] = parsePatch(update, "/w");
+  assert(u.file === "/w/src/auth.py" && u.kind === "update" && u.chunks.length === 1, "a patch's updated file is read with its path");
+  assert(u.chunks[0].old === "def login(email: str, password: str) -> User | None:\n    user = users.find_by_email(email)" && u.chunks[0].new.includes("raise ValueError"), "a chunk's old text is its context and removed lines, its new text the context and added lines");
+  const multi = "*** Begin Patch\n*** Add File: src/new.py\n+a = 1\n+b = 2\n*** Update File: src/x.py\n@@ def f():\n-    return 1\n+    return 2\n@@ def g():\n+    pass\n*** Delete File: src/old.py\n*** End Patch";
+  const files = parsePatch(multi, "/w");
+  assert(files.length === 3 && files[0].kind === "add" && files[0].content === "a = 1\nb = 2" && files[0].file === "/w/src/new.py", "an added file carries its content; relative paths resolve against the session directory");
+  assert(files[1].chunks.length === 2 && files[1].chunks[1].old === "def g():" && files[1].chunks[1].new === "def g():\n    pass", "a chunk that only adds lines is placed by its @@ anchor");
+  assert(files[2].kind === "delete" && files[2].content === "", "a deleted file reads as replacing it with nothing");
+  const edits = patchEdits(multi, "/w");
+  assert(edits[0].tool_name === "Write" && edits[1].tool_name === "MultiEdit" && edits[2].tool_name === "Write", "patched files become a Write, a MultiEdit and a Write");
+  assert(parsePatch("not a patch").length === 0 && !isPatch({}) && parsePatch("*** Begin Patch\n*** End Patch").length === 0, "anything that is not a patch gives no edits, never an error");
+  assert(patchEdits("*** Begin Patch\n*** Update File: /w/a.py\n*** Move to: /w/b.py\n*** End Patch", "/w")[0].tool_name === "Write", "a pure move counts as rewriting the file");
+
+  // Copilot's own hook format: { sessionId, cwd, toolCallId, toolName, toolArgs }.
+  const native = { sessionId: "s", timestamp: 1, cwd: "/w", toolCallId: "call_1", toolName: "apply_patch", toolArgs: update };
+  const [e] = [].concat(normalizePreEdit("copilot", native));
+  assert(e.tool_name === "Edit" && e.tool_input.file_path === "/w/src/auth.py" && e.session_id === "s" && e.cwd === "/w", "Copilot's apply_patch reads as an Edit in Claude Code's shape");
+  assert([].concat(normalizePreEdit("copilot", { ...native, toolArgs: multi })).length === 3, "a patch over three files is three edits to check");
+  // The Claude-compatible format Copilot sends to a repository's .claude/settings.json hooks.
+  const compat = { hook_event_name: "PreToolUse", session_id: "s", cwd: "/w", tool_use_id: "call_1", tool_name: "Edit", tool_input: update };
+  assert([].concat(normalizePreEdit("copilot", compat))[0].tool_input.old_string === e.tool_input.old_string, "the Claude-format input, with the patch as tool_input, reads the same");
+  const viaJson = normalizePreEdit("copilot", { ...native, toolName: "edit", toolArgs: JSON.stringify({ path: "src/a.py", old_str: "x", new_str: "y" }) });
+  assert(viaJson.tool_name === "Edit" && viaJson.tool_input.file_path === "/w/src/a.py" && viaJson.tool_input.new_string === "y", "edit's named fields, sent as a JSON string, read as an Edit");
+  assert(normalizePreEdit("copilot", { ...native, toolName: "create", toolArgs: { path: "/w/b.py", file_text: "z" } }).tool_name === "Write", "create reads as a Write");
+  for (const tool of ["view", "bash", "rg", "glob", "Read", "Grep", "web_fetch"]) {
+    assert(normalizePreEdit("copilot", { ...native, toolName: tool, toolArgs: { path: "/w/src/auth.py" } }) === null, `Copilot ${tool} is not treated as an edit`);
+  }
+  assert(normalizePreEdit("copilot", { ...native, toolName: "github-create_issue", toolArgs: { title: "x" } }) === null, "a tool that writes no file is not an edit, whatever its name");
+
+  // Output: Copilot's preToolUse reads only a permission decision.
+  const ask = JSON.parse(renderPreEdit("copilot", { context: "ctx", ask: "why" }));
+  assert(ask.permissionDecision === "ask" && ask.permissionDecisionReason === "why" && Object.keys(ask).length === 2, "Copilot output: ask with its reason, top level, nothing else");
+  assert(renderPreEdit("copilot", { context: "ctx" }) === null, "Copilot output: a note is never an 'allow' (that could skip the user's own approval)");
+  assert(!/deny|allow/.test(renderPreEdit("copilot", { context: "c", ask: "a" })), "Copilot output never denies or allows");
+  assert(JSON.parse(renderSessionStart("copilot", "brief")).additionalContext === "brief" && JSON.parse(renderPostEdit("copilot", "note")).additionalContext === "note", "Copilot's briefing and after-edit note use additionalContext");
+  assert(renderPostEdit("copilot", null) === null, "nothing held, nothing said after the edit");
+  assert(!contextBeforeEdit("copilot") && contextBeforeEdit("claude") && contextBeforeEdit("cursor"), "only Copilot holds context until after the edit");
+  assert(canAsk("copilot", {}) && !canAsk("copilot", { COPILOT_ALLOW_ALL: "true" }) && canAsk("claude", { COPILOT_ALLOW_ALL: "true" }), "with Copilot's prompts turned off, an overlap is a note, never a question nobody can answer");
+  assert(agentFrom({ COPILOT_CLI: "1" }) === "copilot" && agentFrom({ COPILOT_CLI: "1", CLAUDECODE: "1" }) === "claude" && agentFrom({ AHEAD_AGENT: "copilot" }) === "copilot", "a hook Copilot starts is answered in Copilot's format, even from .claude/settings.json");
+  assert(callKey(native) === callKey({ ...native, toolResult: { ok: true } }) && callKey(native) === callKey({ session_id: "s", tool_use_id: "call_1" }), "a tool call has the same key before and after it runs, in either format");
+  assert(callKey({ sessionId: "s", toolName: "edit", toolArgs: { a: 1 } }) !== callKey({ sessionId: "s", toolName: "edit", toolArgs: { a: 2 } }), "without a call id, the key comes from the arguments");
+}
+
 function cli(args, env = {}) {
   return spawnSync(process.execPath, [join(ROOT, "bin/ahead.js"), ...args], {
     encoding: "utf8",
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(TMP, "claude"), AHEAD_CURSOR_HOME: join(TMP, "cursor"), CODEX_HOME: join(TMP, "codex"), ...env },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(TMP, "claude"), AHEAD_CURSOR_HOME: join(TMP, "cursor"), CODEX_HOME: join(TMP, "codex"), COPILOT_HOME: join(TMP, "copilot"), ...env },
   });
 }
 
@@ -97,8 +148,45 @@ async function initCase() {
   assert(readFileSync(join(TMP, "codex/config.toml"), "utf8") === toml, "removing restores Codex's config exactly");
   assert(!existsSync(join(TMP, "codex/AGENTS.md")), "removing deletes an AGENTS.md that only held our block");
 
+  // Copilot: our own hook file, the MCP server in mcp-config.json, a block in
+  // copilot-instructions.md. Everything else in ~/.copilot is left alone.
+  mkdirSync(join(TMP, "copilot/hooks"), { recursive: true });
+  writeFileSync(join(TMP, "copilot/hooks/theirs.json"), JSON.stringify({ version: 1, hooks: { sessionEnd: [{ bash: "echo bye" }] } }));
+  writeFileSync(join(TMP, "copilot/mcp-config.json"), JSON.stringify({ mcpServers: { other: { type: "stdio", command: "x" } } }));
+  cli(["init", "--agent", "copilot"]);
+  const rc = cli(["init", "--agent", "copilot"]);
+  assert(rc.status === 0 && /Copilot hooks/.test(rc.stdout), "ahead init --agent copilot succeeds, run twice");
+  const ch = JSON.parse(readFileSync(join(TMP, "copilot/hooks/merge-ahead.json"), "utf8"));
+  assert(ch.version === 1 && ch.hooks.preToolUse.length === 1 && ch.hooks.postToolUse.length === 1 && ch.hooks.sessionStart.length === 1, "Copilot's preToolUse, postToolUse and sessionStart hooks are installed once");
+  const pre = ch.hooks.preToolUse[0];
+  assert(/hooks\/copilot\/pre-tool-use\.sh' \|\| true$/.test(pre.bash) && /apply_patch/.test(pre.matcher) && pre.timeoutSec === 5, "each Copilot hook runs our wrapper, for edit tools only, and ends in || true");
+  assert(!/deny/.test(JSON.stringify(ch)), "the Copilot hook file never denies");
+  const { copilotHooks } = await import("../bin/setup.js");
+  for (const h of Object.values(copilotHooks("/no/such/install").hooks).flat()) {
+    const r = spawnSync("bash", ["-c", h.bash], { input: "{}", encoding: "utf8" });
+    assert(r.status === 0, `a Copilot hook whose script is gone exits 0, so Copilot does not deny the edit (${h.bash.match(/copilot\/([\w-]+)/)[1]})`);
+  }
+  const cm = JSON.parse(readFileSync(join(TMP, "copilot/mcp-config.json"), "utf8")).mcpServers;
+  assert(cm["merge-ahead"].type === "stdio" && cm["merge-ahead"].tools[0] === "*" && cm.other, "Copilot's MCP server is added in its own format, others kept");
+  assert(/check_files/.test(readFileSync(join(TMP, "copilot/copilot-instructions.md"), "utf8")), "Copilot is told to check files before editing");
+  cli(["init", "--agent", "copilot", "--remove"]);
+  assert(!existsSync(join(TMP, "copilot/hooks/merge-ahead.json")) && existsSync(join(TMP, "copilot/hooks/theirs.json")), "removing deletes our Copilot hook file and keeps theirs");
+  assert(!JSON.parse(readFileSync(join(TMP, "copilot/mcp-config.json"), "utf8")).mcpServers["merge-ahead"] && !existsSync(join(TMP, "copilot/copilot-instructions.md")), "removing takes out the MCP server and the instructions");
+
+  // Copilot's wrappers exit 0 on anything, since Copilot denies the edit otherwise.
+  const gateCache = join(TMP, "gate-cache");
+  mkdirSync(join(gateCache, "ahead/x"), { recursive: true });
+  writeFileSync(join(gateCache, "ahead/x/state.json"), "{}");
+  writeFileSync(join(gateCache, "ahead/x/pending.json"), "not json");
+  for (const script of ["pre-tool-use.sh", "post-tool-use.sh", "session-start.sh"]) {
+    for (const input of ["", "not json", "{\"toolName\":\"apply_patch\",\"toolArgs\":\"*** Begin Patch\\n*** Update File: /nope/a.py\\n*** End Patch\"}"]) {
+      const r = spawnSync("bash", [join(ROOT, "hooks/copilot", script)], { input, encoding: "utf8", env: { ...process.env, AHEAD_CACHE_DIR: gateCache } });
+      assert(r.status === 0 && r.stdout === "", `Copilot ${script} exits 0 and says nothing on ${input ? JSON.stringify(input.slice(0, 12)) : "empty input"}`);
+    }
+  }
+
   // `ahead doctor` says what is missing, and exits non-zero until it is fixed.
-  const empty = { CLAUDE_CONFIG_DIR: join(TMP, "doc-claude"), AHEAD_CURSOR_HOME: join(TMP, "doc-cursor"), CODEX_HOME: join(TMP, "doc-codex") };
+  const empty = { CLAUDE_CONFIG_DIR: join(TMP, "doc-claude"), AHEAD_CURSOR_HOME: join(TMP, "doc-cursor"), CODEX_HOME: join(TMP, "doc-codex"), COPILOT_HOME: join(TMP, "doc-copilot") };
   const before = spawnSync(process.execPath, [join(ROOT, "bin/ahead.js"), "doctor"], { cwd: TMP, encoding: "utf8", env: { ...process.env, ...empty } });
   assert(before.status === 1 && /no agent is set up/.test(before.stdout) && /ahead init/.test(before.stdout), "ahead doctor reports that no agent is set up, and how to fix it");
   spawnSync(process.execPath, [join(ROOT, "bin/ahead.js"), "init"], { env: { ...process.env, ...empty } });
@@ -211,6 +299,7 @@ async function mirrorCase() {
 async function main() {
   try {
     await adapterCase();
+    await copilotCase();
     await initCase();
     await bitsCase();
     await crossFileCase();
