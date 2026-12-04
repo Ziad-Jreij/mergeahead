@@ -228,11 +228,12 @@ async function bitsCase() {
   const odd = join(TMP, 'dir "with" quotes');
   mkdirSync(odd, { recursive: true });
   const pretty = JSON.stringify({ tool_name: "Write", tool_input: { file_path: "/x/a.py", content: "a\nb" } }, null, 2);
-  spawnSync("bash", [join(ROOT, "hooks/cursor/pre-tool-use.sh")], { cwd: odd, input: pretty, env: { ...process.env, AHEAD_CACHE_DIR: cache } });
+  spawnSync("bash", [join(ROOT, "hooks/cursor/pre-tool-use.sh")], { cwd: odd, input: pretty, env: { ...process.env, AHEAD_CACHE_DIR: cache, AHEAD_TEST_SECRET: "s3cret-value" } });
   const lines = readFileSync(join(cache, "ahead", "hook-debug.jsonl"), "utf8").trim().split("\n");
   let parsed = null;
   try { parsed = JSON.parse(lines[0]); } catch {}
   assert(lines.length === 1 && parsed?.agent === "cursor" && parsed.input.tool_input.file_path === "/x/a.py" && parsed.pwd.includes('"with"'), "debug capture writes exactly one valid JSON line, even for pretty-printed input in a quoted folder");
+  assert(parsed.env.includes("AHEAD_TEST_SECRET") && parsed.env.includes("AHEAD_AGENT") && !lines[0].includes("s3cret-value"), "debug capture lists environment variable names, never their values");
 }
 
 async function crossFileCase() {

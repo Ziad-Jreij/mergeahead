@@ -208,7 +208,8 @@ ahead debug on       # copy every pre-edit hook input to ~/.cache/ahead/hook-deb
 ahead debug off
 ```
 
-Each line holds the agent name, the hook's working directory and the raw input. It
+Each line holds the agent name, the hook's working directory, the names (not the values)
+of the environment variables the hook saw, and the raw input. It
 stays on your machine, but it does contain the code being edited: delete the file when
 you're done. If an agent sends a shape the adapter doesn't read, an issue with one
 (redacted) line from that file is the fastest way to get it supported.
