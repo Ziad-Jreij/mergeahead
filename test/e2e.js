@@ -1359,6 +1359,11 @@ async function mcpCase() {
       .every((n) => toolNames.includes(n)),
     "MCP exposes the roadmap 3 tools: " + toolNames.join(", ")
   );
+  const hints = Object.fromEntries(list.result.tools.map((t) => [t.name, t.annotations?.readOnlyHint]));
+  assert(
+    hints.check_files && hints.whos_editing && hints.current_conflicts && hints.get_teammate_changes && hints.my_open_tasks && hints.claim_my_task === false,
+    "MCP marks every tool read-only except claim_my_task, so clients need not ask before each check"
+  );
 
   send({
     jsonrpc: "2.0", id: 3, method: "tools/call",

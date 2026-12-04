@@ -207,12 +207,13 @@ export function renderOverlap(ov) {
   let reason = null;
   if (ov.hard) {
     const who = ov.others.filter((o) => o.hard);
-    const names = who.map((o) => `"${o.username}"`).join(" and ");
+    const quoted = who.map((o) => `"${o.username}"`);
+    const names = quoted.length > 1 ? `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}` : quoted[0];
     // A binary change (or one with no line ranges) has no "at lines ...".
     const span = who.length === 1 && !who[0].untracked ? spanOf(who[0].hunks || []) : "";
     const at = span ? ` at ${span}` : "";
     reason =
-      `Merge Ahead: agent ${names} has changes in progress in ${ov.file}${at}, and this edit overlaps them. ` +
+      `Merge Ahead: ${who.length > 1 ? "agents" : "agent"} ${names} ${who.length > 1 ? "have" : "has"} changes in progress in ${ov.file}${at}, and this edit overlaps them. ` +
       `Allowing both means a merge conflict later.`;
   }
   return { context, reason };

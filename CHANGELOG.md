@@ -10,6 +10,13 @@
   Edits sent as patches (`apply_patch`) are read file by file.
 - **VS Code Agents window worktrees** (`<repo>.worktrees/<task>`) are named after their
   folder, like Claude Code's.
+- A session that starts in a worktree created a moment before (the Agents window makes
+  one per session) gets its briefing straight away, from another worktree of the same
+  repository, instead of nothing until `ahead up` notices the new worktree.
+- The MCP tools that only read say so (`readOnlyHint`), so clients that honour it need
+  not ask before every check. `claim_my_task` is the one that does not.
+- An overlap with several agents reads "agents A, B and C have changes", not "agent A
+  and B and C has changes".
 
 ## 0.1.1
 

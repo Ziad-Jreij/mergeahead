@@ -17,7 +17,10 @@
 //
 // Silent when there is nothing to say, which on most days is the answer.
 
-import { read } from "../connector/mirror.js";
+import { execFileSync } from "child_process";
+import { readdirSync, readFileSync } from "fs";
+import { dirname, join } from "path";
+import { read, mirrorDir } from "../connector/mirror.js";
 import { fromEntries, briefing } from "../server/registry.js";
 import { append } from "../connector/eventlog.js";
 import { ownerOf } from "./overlap.js";
@@ -104,6 +107,52 @@ export function agentsBriefing(state, cwd) {
   return parts.join("\n\n");
 }
 
+// The main checkout of the repository `dir` is in, from git's common
+// directory. A read, like every git command Merge Ahead runs.
+function mainCheckout(dir) {
+  try {
+    const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      cwd: dir, encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return common ? canonicalPath(dirname(common)) : null;
+  } catch {
+    return null;
+  }
+}
+
+// A session that starts in a worktree `ahead up` has not picked up yet. The
+// VS Code Agents window creates a worktree for each new session and starts the
+// agent straight away, so the briefing can run before there is a mirror for
+// it (`ahead up` looks for new worktrees every few seconds). Another worktree
+// of the same repository already has the picture: a brand-new worktree has
+// no changes of its own, so everyone in that mirror is "another agent". What
+// is specific to that worktree (its drift from main, its contracts) is left out.
+export function siblingState(dir) {
+  const main = dir && mainCheckout(dir);
+  if (!main) return null;
+  const root = dirname(mirrorDir("."));
+  let dirs = [];
+  try {
+    dirs = readdirSync(root);
+  } catch {
+    return null;
+  }
+  for (const d of dirs) {
+    let path;
+    try {
+      path = readFileSync(join(root, d, "root"), "utf8").trim();
+    } catch {
+      continue;
+    }
+    const state = path && read(path);
+    if (!state || state.mode !== "agents") continue;
+    if (Object.values(state.worktrees || {}).some((p) => canonicalPath(p) === main)) {
+      return { ...state, me: null, worktrees: {}, drift: [], contracts: [] };
+    }
+  }
+  return null;
+}
+
 async function main() {
   const raw = await readStdin();
   let payload = {};
@@ -122,7 +171,7 @@ async function main() {
     .filter(Boolean)
     .flatMap((c) => [c, canonicalPath(c)]);
   const repo = candidates.find((c) => read(c)) || candidates[0];
-  const state = read(repo);
+  const state = read(repo) || siblingState(dir || process.cwd());
   if (!state) return;
 
   const sections = [];

@@ -500,6 +500,18 @@ async function aheadUpCase() {
     const conflictsNow = await mcpAsk("current_conflicts", {});
     assert(conflictsNow.behindMain.some((d) => d.username === "feature/search" && d.file === "src/auth.py"), "MCP current_conflicts lists agents behind main");
 
+    // A session that starts in a worktree created a moment ago, as the VS Code
+    // Agents window does: the briefing comes from another worktree's mirror
+    // when this one has none yet. (billing is merged by now; search is still at work.)
+    const fresh = join(base, "shop.worktrees", "fresh");
+    git("worktree", "add", "-q", fresh, "-b", "agents/fresh");
+    const { siblingState, agentsBriefing } = await import("../hooks/session-start.js");
+    assert(/`feature\/search`/.test(agentsBriefing(siblingState(fresh), fresh) || ""), "a worktree with no mirror yet is briefed from another worktree of the same repository");
+    const freshBrief = execFileSync("bash", [join(ROOT, "hooks", "copilot", "session-start.sh")], { cwd: fresh, input: JSON.stringify({ sessionId: "f1", cwd: fresh, source: "new" }), env: { ...env, PWD: fresh }, encoding: "utf8" });
+    assert(/`feature\/search`/.test(JSON.parse(freshBrief || "{}").additionalContext || ""), "Copilot: a session in a brand-new worktree starts knowing what the other agents are changing");
+    await until(() => /\+ fresh/.test(out), "the Agents window worktree to be picked up");
+    assert(true, "an Agents window worktree (<repo>.worktrees/<task>) is named after its folder");
+
     // A new worktree appears while running, and is picked up.
     git("worktree", "add", "-q", ".claude/worktrees/docs", "-b", "worktree-docs");
     await until(() => /\+ docs/.test(out), "the new worktree to be picked up");

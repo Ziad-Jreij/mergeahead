@@ -125,10 +125,16 @@ function offline() {
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const server = new McpServer({ name: "ahead", version });
 
+// Every tool but claim_my_task only reads. Saying so lets a client that
+// honours the hint (GitHub Copilot reports it with each permission request)
+// treat these calls like reading a file instead of asking each time.
+const READ_ONLY = { readOnlyHint: true, openWorldHint: false };
+
 server.registerTool(
   "get_teammate_changes",
   {
     title: "Get teammate changes",
+    annotations: READ_ONLY,
     description:
       "Live changes in progress (not merged yet) for everyone on this repo except you. Use this BEFORE writing code, to avoid generating changes that collide with a teammate's in-progress work.",
     inputSchema: {},
@@ -155,6 +161,7 @@ server.registerTool(
   "whos_editing",
   {
     title: "Who's editing this file",
+    annotations: READ_ONLY,
     description:
       "Which agents or teammates have changes in progress in a given file right now. Check this before you edit or refactor a file.",
     inputSchema: {
@@ -211,6 +218,7 @@ server.registerTool(
   "check_files",
   {
     title: "Check files before editing",
+    annotations: READ_ONLY,
     description:
       "Before you start a change, pass every file you plan to edit or create. For each one, returns a status: 'in use' (another agent or teammate has work in progress in it, with their lines and a short excerpt of their diff), 'check' (it changed on the main branch since your branch started, or it uses a function or field someone is changing; details included), or 'clear'. Use this when planning a change so you can avoid, or deliberately coordinate with, work already in progress.",
     inputSchema: {
@@ -282,6 +290,7 @@ server.registerTool(
   "current_conflicts",
   {
     title: "Current conflicts",
+    annotations: READ_ONLY,
     description:
       "All detected conflicts between everyone's work in progress on this repo, with severity and the reason.",
     inputSchema: {},
@@ -303,6 +312,7 @@ server.registerTool(
   "my_open_tasks",
   {
     title: "My open Merge Ahead tasks",
+    annotations: READ_ONLY,
     description:
       "Advisor tasks assigned to you, each with a ready-to-paste prompt describing the reconciliation to perform in your own working tree. Returns unclaimed tasks that involve you as well, so you can see what is waiting.",
     inputSchema: {},
@@ -332,6 +342,7 @@ server.registerTool(
   "claim_my_task",
   {
     title: "Claim a Merge Ahead task",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description:
       "Tell the team you are taking a task, exactly as clicking Claim on the dashboard does. Use only when the developer has said they want it.",
     inputSchema: {
