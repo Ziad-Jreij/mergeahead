@@ -8,13 +8,14 @@
 //   soft   - another agent has changes in this file, elsewhere. A short note to
 //            the agent, once per session per file, so it reads their change
 //            before depending on code that is being rewritten.
-//   hard   - this edit overlaps lines another agent has changed (or replaces the
-//            whole file). The hook returns permissionDecision "ask": the HUMAN
-//            decides, because both edits landing means a merge conflict later.
+//   hard   - this edit changes lines git would report as a conflict with another
+//            agent's change (or writes a file this tree does not have yet). The
+//            hook returns permissionDecision "ask": the HUMAN decides, because
+//            both edits landing means a merge conflict later.
 //
-// Pure apart from reading the file being edited, which is how an Edit's
-// old_string is turned into line numbers, and resolving symlinks in its path.
-// Nothing here writes to a repository.
+// Pure apart from reading the file being edited, which is how an edit is turned
+// into line numbers, and resolving symlinks in its path. Nothing here writes to
+// a repository.
 
 import { readFileSync } from "fs";
 import { relative, sep, isAbsolute } from "path";
@@ -37,25 +38,85 @@ export function ownerOf(absPath, worktrees = {}) {
   return best;
 }
 
-function lineOf(text, index) {
-  let n = 1;
-  for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) n++;
-  return n;
+// Beyond this many cells the exact diff is skipped and everything between the
+// first and last changed line counts as changed: still exact for an edit in
+// one place. At the limit (2000 changed lines against 2000) the diff takes
+// ~16 MB and ~20 ms; one change in a 50,000-line file, ~5 ms.
+const MAX_DIFF_CELLS = 4_000_000;
+
+// The lines of `before` that `after` changes, as git's diff would report
+// them: [{ start, end }] for changed or deleted lines, and
+// { start: p, end: p, insertion: true } for lines inserted after line p
+// (p = 0: at the top). Common lines at both ends are skipped first, so an
+// edit in one place is a single exact block whatever the file's size.
+export function lineChanges(before, after) {
+  const a = String(before).split("\n");
+  const b = String(after).split("\n");
+  let pre = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+  let suf = 0;
+  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+  const A = a.slice(pre, a.length - suf);
+  const B = b.slice(pre, b.length - suf);
+  if (!A.length && !B.length) return [];
+  const blocks =
+    A.length && B.length && A.length * B.length <= MAX_DIFF_CELLS ? lcsBlocks(A, B) : [{ at: 0, count: A.length }];
+  return blocks.map(({ at, count }) =>
+    count ? { start: pre + at + 1, end: pre + at + count } : { start: pre + at, end: pre + at, insertion: true },
+  );
 }
 
-function countNewlines(s) {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
-  return n;
+// Longest common subsequence of two line lists; the runs between matches are
+// the changed blocks, as { at: index in A, count: lines of A replaced }.
+function lcsBlocks(A, B) {
+  const n = A.length;
+  const m = B.length;
+  const W = m + 1;
+  const L = new Uint32Array((n + 1) * W);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      L[i * W + j] = A[i] === B[j] ? L[(i + 1) * W + j + 1] + 1 : Math.max(L[(i + 1) * W + j], L[i * W + j + 1]);
+    }
+  }
+  const blocks = [];
+  let open = null;
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && A[i] === B[j] && L[i * W + j] === L[(i + 1) * W + j + 1] + 1) {
+      if (open) blocks.push(open);
+      open = null;
+      i++;
+      j++;
+    } else if (i < n && (j === m || L[(i + 1) * W + j] >= L[i * W + j + 1])) {
+      open ||= { at: i, count: 0 };
+      open.count++;
+      i++;
+    } else {
+      open ||= { at: i, count: 0 };
+      j++;
+    }
+  }
+  if (open) blocks.push(open);
+  return blocks;
 }
 
-// The lines an edit touches in the CURRENT file, or:
-//   { whole: true }  - the edit replaces the file (Write, notebooks)
+// The lines an edit changes in the CURRENT file, or:
+//   { whole: true }  - the file is new to this tree, or a notebook
 //   null             - unknown (old_string no longer found); treated as soft
-// `parts` keeps a MultiEdit's separate edits apart: edits at lines 5 and 80
-// touch those lines, not everything in between.
+//
+// The edit is applied to the current text and the result diffed against it,
+// so only lines that actually change count. An Edit's old_string usually
+// carries unchanged context lines, and some agents (Grok Build) report every
+// targeted edit as a Write of the whole file; neither should look like a
+// change to lines it leaves as they are. `parts` keeps separate changes
+// apart: edits at lines 5 and 80 touch those lines, not everything between.
 export function editRange(toolName, input = {}, currentText = null) {
-  if (toolName === "Write" || toolName === "NotebookEdit") return { whole: true };
+  if (toolName === "NotebookEdit") return { whole: true };
+  if (toolName === "Write") {
+    if (currentText == null || typeof input.content !== "string") return { whole: true };
+    return rangeOf(lineChanges(currentText, input.content));
+  }
   const edits =
     toolName === "MultiEdit" && Array.isArray(input.edits)
       ? input.edits
@@ -64,21 +125,37 @@ export function editRange(toolName, input = {}, currentText = null) {
       : [];
   if (!edits.length || currentText == null) return null;
 
-  const parts = [];
+  let text = currentText;
+  let applied = 0;
   for (const e of edits) {
     const old = String(e.old_string || "");
-    if (!old) continue;
-    const at = currentText.indexOf(old);
-    if (at === -1) continue;
-    const s = lineOf(currentText, at);
-    parts.push({ start: s, end: s + countNewlines(old) });
+    if (!old || !text.includes(old)) continue;
+    const replacement = String(e.new_string ?? "");
+    text = e.replace_all ? text.split(old).join(replacement) : text.replace(old, () => replacement);
+    applied++;
   }
+  if (!applied) return null;
+  return rangeOf(lineChanges(currentText, text));
+}
+
+function rangeOf(parts) {
   if (!parts.length) return null;
   return {
     start: Math.min(...parts.map((p) => p.start)),
     end: Math.max(...parts.map((p) => p.end)),
     parts,
   };
+}
+
+// Lines inserted after my line p, in the committed file. Between two lines I
+// have not changed, it is git's insertion span [p, p+1]; next to my own
+// pending change it takes that change's whole footprint.
+function insertionSpan(p, myHunks) {
+  const at = toBaseRange(p, p, myHunks);
+  const next = toBaseRange(p + 1, p + 1, myHunks);
+  const plain = (s) => !s.insertion && s.start === s.end;
+  if (plain(at) && plain(next) && next.start === at.start + 1) return { start: at.start, end: at.start + 1, insertion: true };
+  return { start: Math.min(at.start, next.start), end: Math.max(at.end, next.end), insertion: false };
 }
 
 // Does my edit (lines of MY tree) touch their change?
@@ -89,13 +166,15 @@ export function editRange(toolName, input = {}, currentText = null) {
 // margin, since git also conflicts on adjacent changes.
 export function overlapsHunks(range, hunks = [], myHunks = [], { binary = false } = {}) {
   if (!range) return false;
-  // Replacing the whole file collides with any change of theirs to it.
-  if (range.whole) return hunks.length > 0 || binary;
+  // Git cannot merge a binary file: any change to it collides with theirs.
+  if (binary) return true;
+  // Writing a file this tree does not have collides with any change of theirs to it.
+  if (range.whole) return hunks.length > 0;
   const parts = range.parts || [range];
   return parts.some((p) =>
     hunks.some((h) =>
       hasBase(h)
-        ? collide(toBaseRange(p.start, p.end, myHunks), baseSpan(h))
+        ? collide(p.insertion ? insertionSpan(p.start, myHunks) : toBaseRange(p.start, p.end, myHunks), baseSpan(h))
         : p.start <= h.end + MARGIN && h.start - MARGIN <= p.end,
     ),
   );

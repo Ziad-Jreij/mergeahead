@@ -74,6 +74,7 @@ async function startServer(port, env = {}) {
 async function gitCollisionCase() {
   const { parseDiff } = await import("../connector/gitDiff.js");
   const { classifyPair } = await import("../server/conflicts.js");
+  const { editRange, overlapsHunks } = await import("../hooks/overlap.js");
   const dir = join(TMP, "merge");
   mkdirSync(dir);
   const base = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
@@ -92,6 +93,12 @@ async function gitCollisionCase() {
   };
   let checked = 0;
   const wrong = [];
+  // The pre-edit hook's verdict for agent A's edit, about to be made, against
+  // B's change in progress: as a Write of the whole new file (how Grok Build
+  // reports every edit), and as an Edit with five lines of context each side.
+  const wrongWrite = [];
+  const wrongEdit = [];
+  const text = (lines) => lines.join("\n") + "\n";
   for (const a of edits) {
     for (const b of edits) {
       const A = a.apply(base, "A");
@@ -105,9 +112,19 @@ async function gitCollisionCase() {
       const weSay = classifyPair("A", ca, "B", cb).some((c) => c.level === "hard");
       checked++;
       if (gitSays !== weSay) wrong.push(`${a.name} vs ${b.name}: git ${gitSays ? "conflicts" : "merges"}, we say ${weSay ? "hard" : "soft"}`);
+      const theirs = cb.flatMap((c) => c.hunks);
+      const viaWrite = overlapsHunks(editRange("Write", { content: text(A) }, text(base)), theirs, []);
+      if (gitSays !== viaWrite) wrongWrite.push(`${a.name} vs ${b.name}: git ${gitSays ? "conflicts" : "merges"}, Write says ${viaWrite ? "hard" : "soft"}`);
+      const grow = A.length - base.length;
+      const old_string = base.slice(2, 17).join("\n");
+      const new_string = A.slice(2, 17 + grow).join("\n");
+      const viaEdit = overlapsHunks(editRange("Edit", { old_string, new_string }, text(base)), theirs, []);
+      if (gitSays !== viaEdit) wrongEdit.push(`${a.name} vs ${b.name}: git ${gitSays ? "conflicts" : "merges"}, Edit says ${viaEdit ? "hard" : "soft"}`);
     }
   }
   assert(wrong.length === 0, `hard/soft matches git merge-file on all ${checked} edit pairs${wrong.length ? ": " + wrong.slice(0, 4).join("; ") : ""}`);
+  assert(wrongWrite.length === 0, `the hook's verdict on a whole-file Write matches git merge-file on all ${checked} pairs${wrongWrite.length ? ": " + wrongWrite.slice(0, 4).join("; ") : ""}`);
+  assert(wrongEdit.length === 0, `the hook's verdict on an Edit with wide context matches git merge-file on all ${checked} pairs${wrongEdit.length ? ": " + wrongEdit.slice(0, 4).join("; ") : ""}`);
 }
 
 // ------------------------------------------------------------------ the hook's line mapping

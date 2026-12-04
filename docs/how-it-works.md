@@ -117,11 +117,14 @@ against the two gate files and exits in a few milliseconds when nothing matches,
 which is nearly always. Only on a match does it start Node (`pre-edit.js`):
 
 - [`hooks/overlap.js`](../hooks/overlap.js) works out which worktree the edit belongs
-  to (the deepest one containing `tool_input.file_path`), turns an Edit's
-  `old_string` into line numbers, maps them back to the committed file through this
+  to (the deepest one containing `tool_input.file_path`), applies the edit to the
+  file's current text and diffs the two, so only the lines that actually change count
+  (an Edit's unchanged context lines don't, and neither do the unchanged lines of a
+  whole-file Write). It maps those lines back to the committed file through this
   tree's own pending changes, and compares with the other agents' hunks.
 - Same file, different lines → `additionalContext` for the agent, once per session.
-- Overlapping lines, or a `Write` over a file another agent is changing →
+- Lines git would report as a conflict, or a `Write` of a file this tree doesn't have
+  yet while another agent is changing it →
   `permissionDecision: "ask"` plus the context. Never deduplicated, so a refused
   edit that is retried asks again.
 - Contract hits (team mode) are added as advisory context.

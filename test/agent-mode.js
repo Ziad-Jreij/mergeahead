@@ -357,6 +357,11 @@ async function aheadUpCase() {
     assert(cHard?.permission === "ask" && /billing/.test(cHard.user_message) && /strict=False/.test(cHard.agent_message), "Cursor: an edit on another agent's lines asks, and shows the agent their diff");
     const cWhole = cursor("pre-tool-use.sh", cEdit({ path: join(search, "src/auth.py"), contents: "x" }, "c2"));
     assert(cWhole?.permission === "ask", "Cursor: rewriting a whole file another agent is changing asks too");
+    // Grok Build reports a targeted edit as a Write of the whole file: only the
+    // lines that change count, so a change to logout() is a note, not a question.
+    const logoutOnly = auth.replace("    user.session = None", "    user.session = None\n    user.token = None");
+    const cElsewhere = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), content: logoutOnly }, "c8"));
+    assert(cElsewhere?.permission === "allow" && /different part of the file/.test(cElsewhere.agent_message), "Cursor: a whole-file Write that only changes lines away from billing's is a note, not a question");
     const cSoft = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), old_string: "    user.session = None", new_string: "x" }, "c3"));
     assert(cSoft?.permission === "allow" && /different part of the file/.test(cSoft.agent_message), "Cursor: an edit elsewhere in the file is a note for the agent, not a question");
     const cUnplaced = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), code_edit: "# ... existing code ...\nx = 1" }, "c4"));

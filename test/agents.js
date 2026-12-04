@@ -266,8 +266,10 @@ async function driftCase() {
             { file: "logo.png", level: "untouched", hunks: [], binary: true, commits: 1 }] };
   const first = findDrift(state, { tool_name: "Edit", tool_input: { file_path: "/w/rate/src/fresh.py", old_string: "l1" } }, { read: () => lines });
   assert(first?.hard === true && /main branch changed src\/fresh\.py/.test(renderDrift(first).reason), "the FIRST edit to a file that changed on main is caught, before this branch has touched it");
-  const binary = findDrift(state, { tool_name: "Write", tool_input: { file_path: "/w/rate/logo.png", content: "x" } }, { read: () => "x" });
+  const binary = findDrift(state, { tool_name: "Write", tool_input: { file_path: "/w/rate/logo.png", content: "x" } }, { read: () => "\u0089PNG old" });
   assert(binary?.hard === true, "replacing a binary file that changed on main asks");
+  const same = findDrift(state, { tool_name: "Write", tool_input: { file_path: "/w/rate/src/fresh.py", content: lines } }, { read: () => lines });
+  assert(same && !same.hard, "writing a file back unchanged changes no lines, so it never asks");
 
   process.env.AHEAD_CACHE_DIR = join(TMP, "cache-drift");
   const { project } = await import("../connector/mirror.js");

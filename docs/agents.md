@@ -62,8 +62,8 @@ Things to know:
   Grok Build, so nothing is said twice. With only `ahead init`, they answer in Cursor's
   format.
 - **Whole-file writes.** Grok Build reports its agent's targeted edits (`StrReplace`) to
-  hooks as a `Write` of the whole file, which Merge Ahead treats as rewriting the file:
-  any edit to a file another agent is changing asks.
+  hooks as a `Write` of the whole file. Merge Ahead compares that with the file on disk,
+  so only the lines that actually change are checked.
 - **Edit formats.** Cursor's hook input is less documented than Claude Code's and has
   changed between versions. The adapter (`hooks/agents.js`) reads every field name seen
   in the wild: `old_string`/`new_string` (a targeted edit), `edits[]`, `content` or

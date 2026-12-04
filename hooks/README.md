@@ -48,15 +48,18 @@ When no connector is running at all, the gate exits before reading its input.
 ## What the pre-edit hook checks
 
 **1. Another agent in this file (agent mode, `ahead up`).**
-[`overlap.js`](overlap.js) works out which worktree the edit belongs to, turns an
-Edit's `old_string` into line numbers, maps them to the committed file through this
-tree's own pending changes, and compares with every other agent's hunks.
+[`overlap.js`](overlap.js) works out which worktree the edit belongs to, applies the
+edit to the file's current text and diffs the two (`lineChanges`), so only lines that
+actually change count: not an Edit's unchanged context, nor the untouched lines of a
+whole-file Write. It maps those lines to the committed file through this tree's own
+pending changes, and compares with every other agent's hunks. `test/edge-cases.js`
+checks the verdict for Writes and Edits against `git merge-file`.
 
 | Situation | Response |
 |---|---|
 | Nobody else in the file | silent |
 | Another agent changed other lines of this file | a note for the agent with their diff, once per session per file |
-| This edit would make git report a merge conflict with their change (same or adjacent lines; see `collide` in `server/hunks.js`), or a `Write` replaces a file they're changing | `permissionDecision: "ask"`: Claude Code asks the human; the agent gets their diff too |
+| This edit would make git report a merge conflict with their change (same or adjacent lines; see `collide` in `server/hunks.js`), or a `Write` creates a file they're changing too | `permissionDecision: "ask"`: Claude Code asks the human; the agent gets their diff too |
 
 `ahead up --guard warn` (or `AHEAD_GUARD=warn` in the hook's environment) turns the
 question into a note; `--guard off` disables this check.

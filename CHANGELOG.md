@@ -20,6 +20,11 @@
   `~/.claude/settings.json`, so with both `ahead init` and `ahead init --agent cursor`
   every check ran twice. The Claude Code hooks now stay silent when Grok Build (or
   Copilot) has its own Merge Ahead hooks, and answer in its format when it does not.
+- **Fewer false questions.** The pre-edit check now applies the edit and compares it
+  with the file on disk, so only lines that actually change count. Before, an Edit's
+  unchanged context lines counted, and a whole-file Write (how Grok Build reports every
+  edit) counted as changing every line, so any edit to a file another agent was changing
+  asked. Checked against `git merge-file` on 395 pairs of edits, for Edits and Writes.
 - `ahead debug` also records the names (never the values) of the environment variables
   a hook sees, which show which program started it.
 - An overlap with several agents reads "agents A, B and C have changes", not "agent A
