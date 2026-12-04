@@ -157,8 +157,8 @@ export function mcpJson(config = {}, root, { remove = false, cwdArg = null, extr
 
 // ------------------------------------------------------------------ text blocks
 //
-// For files that are not JSON (Codex's config.toml, AGENTS.md): one block
-// between marker lines, replaced or removed as a whole.
+// For Markdown files (AGENTS.md): one block between marker lines, replaced or
+// removed as a whole.
 
 export function markedBlock(text = "", body, { remove = false, markdown = false } = {}) {
   // In Markdown a "#" line is a heading; an HTML comment is invisible.
@@ -178,6 +178,28 @@ export function codexToml(root) {
     `command = "node"`,
     `args = [${JSON.stringify(join(root, "bin", "ahead.js"))}, "mcp"]`,
   ].join("\n");
+}
+
+// Codex's config.toml: only our own table, never a marked block. Codex appends
+// its tables at the end of the file ([tui], [hooks.state."..."] when you trust a
+// hook in /hooks), so a block that ended the file soon held Codex's settings
+// too, and removing it would have dropped them (seen with Codex 0.174). A table
+// runs from its header to the next header or blank line. Marker lines left by
+// earlier versions are dropped; whatever sits between them stays.
+export function codexConfig(text = "", root, { remove = false } = {}) {
+  const ours = new RegExp(`^\\s*\\[\\s*mcp_servers\\.("?)${escape(MCP_NAME)}\\1\\s*(\\.[^\\]]*)?\\]`);
+  const kept = [];
+  let skipping = false;
+  for (const line of text.split("\n")) {
+    if (/^\s*\[/.test(line)) skipping = ours.test(line);
+    else if (!line.trim()) skipping = false;
+    if (skipping || /^# merge-ahead:(begin|end)\s*$/.test(line)) continue;
+    kept.push(line);
+  }
+  let out = kept.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\s+$/, "");
+  out = out ? out + "\n" : "";
+  if (remove) return out;
+  return `${out}${out ? "\n" : ""}${codexToml(root)}\n`;
 }
 
 export const AGENT_INSTRUCTIONS = `## Parallel agents (Merge Ahead)

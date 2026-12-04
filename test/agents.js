@@ -172,6 +172,26 @@ async function initCase() {
   assert(!existsSync(join(TMP, "codex/AGENTS.md")), "removing deletes an AGENTS.md that only held our block");
   assert(!existsSync(join(TMP, "codex/hooks.json")), "removing deletes a Codex hooks.json that only held ours");
 
+  // Codex appends its own tables at the end of config.toml, after ours (seen in
+  // 0.174: [tui] and the trust of each hook). They must survive a reinstall and a
+  // removal, including inside a marked block from an earlier version.
+  const codexOwn = '[tui]\nscreen_reader_detection_done = true\n\n[hooks.state."/h/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:ab"\n';
+  const legacy = `${toml}\n# merge-ahead:begin\n[mcp_servers.merge-ahead]\ncommand = "node"\nargs = ["/old/bin/ahead.js", "mcp"]\n\n${codexOwn}# merge-ahead:end\n`;
+  writeFileSync(join(TMP, "codex/config.toml"), legacy);
+  cli(["init", "--agent", "codex"]);
+  const re = readFileSync(join(TMP, "codex/config.toml"), "utf8");
+  assert((re.match(/\[mcp_servers\.merge-ahead\]/g) || []).length === 1 && !re.includes("/old/bin") && !re.includes("merge-ahead:"), "reinstalling replaces our table and drops old markers");
+  assert(re.includes(codexOwn.trim()) && re.startsWith(toml.trim()), "reinstalling keeps the tables Codex added after ours");
+  writeFileSync(join(TMP, "codex/config.toml"), re + "\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n");
+  cli(["init", "--agent", "codex", "--remove"]);
+  const gone = readFileSync(join(TMP, "codex/config.toml"), "utf8");
+  assert(!gone.includes("merge-ahead") && gone.includes(codexOwn.trim()) && gone.includes('trust_level = "trusted"') && gone.startsWith(toml.trim()), "removing takes out only our table");
+  const { codexConfig } = await import("../bin/setup.js");
+  assert(codexConfig(legacy, "/r", { remove: true }) === `${toml}\n${codexOwn}`, "a legacy block is unwrapped, Codex's tables kept as they were");
+  rmSync(join(TMP, "codex/config.toml"));
+  rmSync(join(TMP, "codex/AGENTS.md"), { force: true });
+  rmSync(join(TMP, "codex/hooks.json"), { force: true });
+
   // Codex hooks: merged into the user's own ~/.codex/hooks.json, and out again.
   const theirsCodex = { description: "mine", hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "check-bash.sh" }] }] } };
   writeFileSync(join(TMP, "codex/hooks.json"), JSON.stringify(theirsCodex));

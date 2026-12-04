@@ -7,6 +7,11 @@
   agent is told about another agent's work before it edits. Codex's hooks cannot ask
   you yet, so an overlap is shown to you as a notice instead of a question. Run
   `/hooks` in Codex once to trust them.
+- Codex's `config.toml`: `ahead init --agent codex` now writes and removes only the
+  `[mcp_servers.merge-ahead]` table. Codex adds its own settings at the end of the
+  file (`[tui]`, and the trust of each hook when you use `/hooks`), so they ended up
+  inside the block Merge Ahead used to write there, and `--remove` would have deleted
+  them. Run `ahead init --agent codex` again to rewrite an existing install.
 - **GitHub Copilot**, in the Copilot CLI and the VS Code Agents window:
   `ahead init --agent copilot` installs hooks before and after every edit and at
   session start, the MCP server and a line in Copilot's instructions. An edit on

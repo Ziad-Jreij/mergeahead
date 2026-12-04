@@ -16,7 +16,7 @@ import { dirname, join, relative, resolve } from "path";
 import { fileURLToPath } from "url";
 import { homedir } from "os";
 import { createInterface } from "readline";
-import { AGENTS, claudeSettings, cursorHooks, copilotHooks, codexHooks, COPILOT_HOOK_FILE, mcpJson, markedBlock, codexToml, AGENT_INSTRUCTIONS, MCP_NAME } from "./setup.js";
+import { AGENTS, claudeSettings, cursorHooks, copilotHooks, codexHooks, COPILOT_HOOK_FILE, mcpJson, markedBlock, codexConfig, AGENT_INSTRUCTIONS, MCP_NAME } from "./setup.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -382,9 +382,9 @@ function init(flags) {
     const notes = join(codexDir(), "AGENTS.md");
     const read = (f) => (existsSync(f) ? readFileSync(f, "utf8") : "");
     // A hooks.json that only ever held ours is deleted, not left as "{}".
-    const codexConfig = codexHooks(readJson(hooksFile), ROOT, { remove });
-    const h = save(hooksFile, remove && !Object.keys(codexConfig).length ? "" : codexConfig, { remove });
-    const a = save(config, markedBlock(read(config), codexToml(ROOT), { remove }), { remove });
+    const hooksConfig = codexHooks(readJson(hooksFile), ROOT, { remove });
+    const h = save(hooksFile, remove && !Object.keys(hooksConfig).length ? "" : hooksConfig, { remove });
+    const a = save(config, codexConfig(read(config), ROOT, { remove }), { remove });
     const b = save(notes, markedBlock(read(notes), AGENT_INSTRUCTIONS, { remove, markdown: true }), { remove });
     if (!h && !a && !b) return nothing(config);
     if (h) done(hooksFile, "Merge Ahead's Codex hooks");
