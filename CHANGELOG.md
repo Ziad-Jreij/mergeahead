@@ -13,8 +13,9 @@
 - A session that starts in a worktree created a moment before (the Agents window makes
   one per session) gets its briefing straight away, from another worktree of the same
   repository, instead of nothing until `ahead up` notices the new worktree.
-- The MCP tools that only read say so (`readOnlyHint`), so clients that honour it need
-  not ask before every check. `claim_my_task` is the one that does not.
+- The MCP tools that only read say so (`readOnlyHint`), for clients that skip the
+  approval for read-only tools. `claim_my_task` is the one that does not. Copilot
+  receives the hint but still asks.
 - An overlap with several agents reads "agents A, B and C have changes", not "agent A
   and B and C has changes".
 

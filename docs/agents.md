@@ -97,6 +97,9 @@ Things to know:
 - **Failing open.** Copilot refuses an edit when a preToolUse hook fails. Every hook
   Merge Ahead installs ends in `|| true` and its scripts exit 0 on every path, so an
   error, or an install that was deleted without `--remove`, never stops an edit.
+- **Approving the MCP tools.** Copilot asks you before every Merge Ahead tool call,
+  even though the tools say they only read. In the Copilot CLI you can allow the one the
+  instructions use: `copilot --allow-tool='merge-ahead(check_files)'`.
 - **Repository hooks.** Copilot also runs the hooks in a repository's
   `.claude/settings.json`. If you used `ahead init --project`, Copilot runs those too,
   and gets its answers in its own format.
