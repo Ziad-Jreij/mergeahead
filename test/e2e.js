@@ -692,16 +692,19 @@ async function preEditHookCase() {
 
   // Cursor's edit_file sends a code_edit that cannot be placed on lines; its
   // text is still checked for contracts in flight.
-  const viaCursor = execFileSync("bash", ["hooks/cursor/pre-tool-use.sh"], {
-    input: JSON.stringify({
-      conversation_id: "c", hook_event_name: "preToolUse", tool_name: "Write", workspace_roots: [repo],
-      tool_input: { file_path: `${repo}/api/admin.py`, code_edit: "return session.user.email" },
-    }),
+  // Grok Build hears the note after the edit (postToolUse), so nothing before it.
+  const cursorCall = {
+    conversation_id: "c", hook_event_name: "preToolUse", tool_name: "Write", tool_use_id: "t1", workspace_roots: [repo],
+    tool_input: { file_path: `${repo}/api/admin.py`, code_edit: "return session.user.email" },
+  };
+  const viaCursor = execFileSync("bash", ["hooks/cursor/pre-tool-use.sh"], { input: JSON.stringify(cursorCall), env, encoding: "utf8" });
+  const afterCursor = execFileSync("bash", ["hooks/cursor/post-tool-use.sh"], {
+    input: JSON.stringify({ ...cursorCall, hook_event_name: "postToolUse", tool_output: "{}" }),
     env,
     encoding: "utf8",
   });
   assert(
-    /Session\.user/.test(JSON.parse(viaCursor || "{}").agent_message || ""),
+    viaCursor.trim() === "" && /Session\.user/.test(JSON.parse(afterCursor || "{}").additional_context || ""),
     "a Cursor edit that cannot be placed on lines is still checked for contracts"
   );
   assert(warned, "hook warns when an edit depends on a contract in flight");

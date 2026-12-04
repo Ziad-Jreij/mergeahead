@@ -1,5 +1,5 @@
 // Merge Ahead — after an edit, for agents that can only pass context to the
-// model then (GitHub Copilot's postToolUse; see hooks/pending.js).
+// model then (postToolUse in GitHub Copilot and Grok Build; see hooks/pending.js).
 //
 // Only reached when hooks/post-edit.sh found a held note somewhere. Hands over
 // the note held for this exact tool call, if any. Says nothing otherwise, and

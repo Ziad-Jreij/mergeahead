@@ -7,7 +7,7 @@ much of that reaches the agent *before* it edits:
 | | Briefing at session start | Check before every edit | Asks you on an overlap | MCP tools |
 |---|:-:|:-:|:-:|:-:|
 | [Claude Code](#claude-code) | ✅ hook | ✅ hook | ✅ | ✅ |
-| [Cursor, now Grok Build](#cursor-now-grok-build) | ✅ hook | ✅ hook | not enforced yet | ✅ |
+| [Cursor, now Grok Build](#cursor-now-grok-build) | ✅ hook | ✅ hook (the note arrives after the edit) | not enforced yet | ✅ |
 | [GitHub Copilot](#github-copilot) (CLI, VS Code Agents window) | ✅ hook | ✅ hook (the note arrives after the edit) | ✅ | ✅ |
 | [Codex](#codex) | ✅ hook | ✅ hook | a notice (Codex hooks cannot ask yet) | ✅ |
 | [Devin Desktop (formerly Windsurf), Antigravity CLI, …](#other-agents) | | when told to | | ✅ |
@@ -44,10 +44,11 @@ ahead init --agent cursor  # ~/.cursor/hooks.json and ~/.cursor/mcp.json
 Restart Grok Build afterwards. This installs:
 
 - a **preToolUse** hook on Cursor's `Write` tool (how its agent changes files), with the
-  same checks as in Claude Code. A note goes to the agent as `agent_message`; an overlap
-  returns `permission: "ask"` with a `user_message` for you. Grok Build documents
-  `agent_message` for edits it refuses, and Merge Ahead never refuses one, so whether
-  the agent reads the note when the edit goes ahead is not confirmed yet;
+  same checks as in Claude Code. An overlap returns `permission: "ask"`, with the reason
+  for you (`user_message`) and for the agent (`agent_message`);
+- a **postToolUse** hook on the same tool, which hands the agent its note (the other
+  agent's diff, a note about the same file) right after the edit, as
+  `additional_context`;
 - a **sessionStart** hook with the briefing, as `additional_context`;
 - the **MCP server** `merge-ahead`, started with `--cwd ${workspaceFolder}` so it knows
   the project.
@@ -58,6 +59,10 @@ Things to know:
   it is not enforced for preToolUse yet, and in Grok Build 3.32 an overlapping edit went
   ahead without a question. The agent still has the briefing and the MCP tools: in that
   test it checked the file, edited around the other agents' work and named them.
+- **Notes arrive after the edit.** In a live test, Grok Build did not pass on a note
+  sent before an edit it let through (`agent_message` is documented for edits it
+  refuses, and Merge Ahead never refuses one). Its postToolUse hook is documented to
+  add context after the tool result, so notes come from there.
 - **Claude Code's hooks too.** Grok Build also runs the hooks in `~/.claude/settings.json`
   (Settings, Agents, Third-Party Imports, on by default). If you set up both with
   `ahead init` and `ahead init --agent cursor`, the Claude Code ones stay silent inside

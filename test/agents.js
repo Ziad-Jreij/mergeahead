@@ -25,7 +25,7 @@ function assert(cond, label) {
 }
 
 async function adapterCase() {
-  const { normalizePreEdit, renderPreEdit, renderSessionStart, sessionDir, agentFrom } = await import("../hooks/agents.js");
+  const { normalizePreEdit, renderPreEdit, renderSessionStart, renderPostEdit, sessionDir, agentFrom } = await import("../hooks/agents.js");
 
   assert(agentFrom({}) === "claude" && agentFrom({ AHEAD_AGENT: "Cursor" }) === "cursor" && agentFrom({ AHEAD_AGENT: "nope" }) === "claude", "the agent comes from AHEAD_AGENT, defaulting to Claude Code");
 
@@ -48,9 +48,10 @@ async function adapterCase() {
   }
 
   const askC = JSON.parse(renderPreEdit("cursor", { context: "ctx", ask: "why" }));
-  assert(askC.permission === "ask" && askC.agent_message === "ctx" && askC.user_message === "why", "Cursor output: ask, with a message for the agent and one for the user");
-  const noteC = JSON.parse(renderPreEdit("cursor", { context: "ctx" }));
-  assert(noteC.permission === "allow" && noteC.agent_message === "ctx" && !noteC.user_message, "Cursor output: a note allows the edit");
+  assert(askC.permission === "ask" && askC.agent_message === "why" && askC.user_message === "why", "Cursor output: ask, with the reason for the agent and for the user (the context follows after the edit)");
+  assert(renderPreEdit("cursor", { context: "ctx" }) === null, "Cursor output: a note alone says nothing before the edit (Grok Build drops agent_message on an edit that goes ahead)");
+  assert(!/"allow"/.test(renderPreEdit("cursor", { context: "c", ask: "a" })), "Cursor output never answers allow");
+  assert(JSON.parse(renderPostEdit("cursor", "ctx")).additional_context === "ctx" && JSON.parse(renderPostEdit("copilot", "ctx")).additionalContext === "ctx", "after the edit, the note goes out in each agent's field");
   for (const agent of ["claude", "cursor"]) {
     assert(!/deny/.test(renderPreEdit(agent, { context: "c", ask: "a" })), `${agent} output never denies`);
     assert(renderPreEdit(agent, {}) === null, `${agent}: nothing to say, no output`);
@@ -105,7 +106,8 @@ async function copilotCase() {
   assert(!/deny|allow/.test(renderPreEdit("copilot", { context: "c", ask: "a" })), "Copilot output never denies or allows");
   assert(JSON.parse(renderSessionStart("copilot", "brief")).additionalContext === "brief" && JSON.parse(renderPostEdit("copilot", "note")).additionalContext === "note", "Copilot's briefing and after-edit note use additionalContext");
   assert(renderPostEdit("copilot", null) === null, "nothing held, nothing said after the edit");
-  assert(!contextBeforeEdit("copilot") && contextBeforeEdit("claude") && contextBeforeEdit("cursor"), "only Copilot holds context until after the edit");
+  assert(!contextBeforeEdit("copilot") && !contextBeforeEdit("cursor") && contextBeforeEdit("claude") && contextBeforeEdit("codex"), "Copilot and Grok Build (Cursor) hold context until after the edit");
+  assert(callKey({ conversation_id: "c", tool_use_id: "t" }) === callKey({ conversation_id: "c", tool_use_id: "t", tool_output: "ok" }), "a Grok Build tool call has the same key before and after it runs");
   assert(canAsk("copilot", {}) && !canAsk("copilot", { COPILOT_ALLOW_ALL: "true" }) && canAsk("claude", { COPILOT_ALLOW_ALL: "true" }), "with Copilot's prompts turned off, an overlap is a note, never a question nobody can answer");
   assert(["1", "YES", " on ", "y", "True"].every((v) => !canAsk("copilot", { COPILOT_ALLOW_ALL: v })), "every value Copilot reads as on turns the question into a note");
   assert(["false", "0", "no", "off", "n", ""].every((v) => canAsk("copilot", { COPILOT_ALLOW_ALL: v })), "every value Copilot reads as off keeps the question");
@@ -154,6 +156,7 @@ async function initCase() {
   assert(r.status === 0, "ahead init --agent cursor succeeds");
   const hooks = JSON.parse(readFileSync(join(TMP, "cursor/hooks.json"), "utf8"));
   assert(hooks.hooks.preToolUse.length === 1 && hooks.hooks.preToolUse[0].matcher === "Write" && hooks.hooks.preToolUse[0].command.endsWith("hooks/cursor/pre-tool-use.sh"), "Cursor's preToolUse hook is installed once, for writes");
+  assert(hooks.hooks.postToolUse?.length === 1 && hooks.hooks.postToolUse[0].matcher === "Write" && hooks.hooks.postToolUse[0].command.endsWith("hooks/cursor/post-tool-use.sh"), "Cursor's postToolUse hook is installed once, for writes");
   assert(hooks.hooks.sessionStart.length === 1 && hooks.hooks.stop[0].command === "/their/stop.sh", "Cursor's sessionStart hook is installed and existing hooks are kept");
   const mcp = JSON.parse(readFileSync(join(TMP, "cursor/mcp.json"), "utf8"));
   assert(mcp.mcpServers["merge-ahead"].args.includes("${workspaceFolder}") && mcp.mcpServers.other, "Cursor's MCP server is added with its workspace, others kept");
@@ -245,7 +248,7 @@ async function initCase() {
   mkdirSync(join(gateCache, "ahead/x"), { recursive: true });
   writeFileSync(join(gateCache, "ahead/x/state.json"), "{}");
   writeFileSync(join(gateCache, "ahead/x/pending.json"), "not json");
-  for (const script of ["copilot/pre-tool-use.sh", "copilot/post-tool-use.sh", "copilot/session-start.sh", "codex/pre-tool-use.sh", "codex/session-start.sh"]) {
+  for (const script of ["copilot/pre-tool-use.sh", "copilot/post-tool-use.sh", "copilot/session-start.sh", "codex/pre-tool-use.sh", "codex/session-start.sh", "cursor/post-tool-use.sh"]) {
     for (const input of ["", "not json", "{\"toolName\":\"apply_patch\",\"toolArgs\":\"*** Begin Patch\\n*** Update File: /nope/a.py\\n*** End Patch\"}"]) {
       const r = spawnSync("bash", [join(ROOT, "hooks", script)], { input, encoding: "utf8", env: { ...process.env, AHEAD_CACHE_DIR: gateCache } });
       assert(r.status === 0 && r.stdout === "", `${script} exits 0 and says nothing on ${input ? JSON.stringify(input.slice(0, 12)) : "empty input"}`);

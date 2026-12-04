@@ -49,7 +49,7 @@ export function claudeSettings(settings = {}, root, { remove = false } = {}) {
 // The wrappers in hooks/cursor/ tell the shared hook scripts that Cursor is
 // calling (AHEAD_AGENT=cursor), which picks Cursor's input and output format.
 
-const isCursorHook = (h) => h && typeof h.command === "string" && /hooks\/cursor\/(pre-tool-use|session-start)\.sh$/.test(h.command);
+const isCursorHook = (h) => h && typeof h.command === "string" && /hooks\/cursor\/(pre-tool-use|post-tool-use|session-start)\.sh$/.test(h.command);
 
 export function cursorHooks(config = {}, root, { remove = false } = {}) {
   const out = structuredClone(config);
@@ -61,6 +61,8 @@ export function cursorHooks(config = {}, root, { remove = false } = {}) {
   }
   if (!remove) {
     (hooks.preToolUse ||= []).push({ command: join(root, "hooks", "cursor", "pre-tool-use.sh"), matcher: "Write", timeout: 5 });
+    // The note for the agent, after the edit (hooks/post-edit.sh).
+    (hooks.postToolUse ||= []).push({ command: join(root, "hooks", "cursor", "post-tool-use.sh"), matcher: "Write", timeout: 5 });
     (hooks.sessionStart ||= []).push({ command: join(root, "hooks", "cursor", "session-start.sh"), timeout: 5 });
   }
   out.hooks = hooks;

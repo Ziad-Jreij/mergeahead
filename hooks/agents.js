@@ -173,10 +173,13 @@ export function sessionDir(agent, payload = {}) {
 }
 
 // Can this agent pass context to the model BEFORE the edit? Copilot's
-// preToolUse output has only a permission decision and its reason; context
-// for the model goes out after the edit, from postToolUse (hooks/pending.js).
+// preToolUse output has only a permission decision and its reason. Grok Build
+// (Cursor) documents agent_message only for refused actions, and in a live
+// test (Grok Build, December 2026) a note sent with "allow" never reached the
+// agent; with "ask" it did. For both, context for the model goes out after
+// the edit, from postToolUse (hooks/pending.js).
 export function contextBeforeEdit(agent) {
-  return agent !== "copilot";
+  return agent !== "copilot" && agent !== "cursor";
 }
 
 // Is there a person to answer an "ask"? Copilot turns an "ask" into a denial
@@ -198,7 +201,7 @@ export function canAsk(agent, env = process.env) {
 // Identifies one tool call, the same before and after it runs, so the note
 // held back before a Copilot edit reaches the model after it.
 export function callKey(payload = {}) {
-  const session = String(first(payload.sessionId, payload.session_id, ""));
+  const session = String(first(payload.sessionId, payload.session_id, payload.conversation_id, ""));
   const id = first(payload.toolCallId, payload.tool_use_id, payload.tool_call_id);
   if (id) return `${session}|${id}`;
   const args = first(payload.toolArgs, payload.tool_input, "");
@@ -230,14 +233,12 @@ export function renderPreEdit(agent, { context, ask, notice } = {}) {
     return ask ? JSON.stringify({ permissionDecision: "ask", permissionDecisionReason: ask }) : null;
   }
   if (agent === "cursor") {
-    // Cursor reads permission + agent_message (for the model) + user_message
-    // (for the person). "ask" is in its schema; where a Cursor version does not
-    // enforce it yet, the edit proceeds and both messages still say why.
-    return JSON.stringify({
-      permission: ask ? "ask" : "allow",
-      agent_message: context || ask,
-      ...(ask ? { user_message: ask } : {}),
-    });
+    // Grok Build (Cursor) reads permission + agent_message (for the model) +
+    // user_message (for the person). A note alone waits for postToolUse
+    // (contextBeforeEdit), so nothing is said here. "ask" is in its schema but
+    // not enforced for preToolUse yet: the edit proceeds, and agent_message
+    // still reaches the agent with an "ask". Never "allow" or "deny".
+    return ask ? JSON.stringify({ permission: "ask", user_message: ask, agent_message: ask }) : null;
   }
   const out = { hookEventName: "PreToolUse", additionalContext: context || ask };
   if (ask) {
@@ -257,8 +258,10 @@ export function renderSessionStart(agent, context) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } });
 }
 
-// After the edit (Copilot's postToolUse): the note held back before it.
+// After the edit (postToolUse in Copilot and Grok Build): the note held back
+// before it.
 export function renderPostEdit(agent, context) {
   if (!context) return null;
+  if (agent === "cursor") return JSON.stringify({ additional_context: context });
   return JSON.stringify({ additionalContext: context });
 }

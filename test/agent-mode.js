@@ -352,20 +352,26 @@ async function aheadUpCase() {
       const res = execFileSync("bash", [join(ROOT, "hooks", "cursor", script)], { cwd: base, input: JSON.stringify(payload), env: { ...env, PWD: base, AHEAD_GUARD: "" }, encoding: "utf8" });
       return res.trim() ? JSON.parse(res) : null;
     };
-    const cEdit = (input, id, tool = "Write") => ({ conversation_id: id, generation_id: "g", hook_event_name: "preToolUse", tool_name: tool, tool_input: input, workspace_roots: [repo] });
-    const cHard = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), old_string: "def login(user, password):", new_string: "x" }, "c1"));
-    assert(cHard?.permission === "ask" && /billing/.test(cHard.user_message) && /strict=False/.test(cHard.agent_message), "Cursor: an edit on another agent's lines asks, and shows the agent their diff");
+    const cEdit = (input, id, tool = "Write") => ({ conversation_id: id, session_id: id, generation_id: "g", hook_event_name: "preToolUse", tool_name: tool, tool_input: input, tool_use_id: `t-${id}`, workspace_roots: [repo] });
+    // Grok Build drops a note sent with an edit that goes ahead, so the note
+    // waits for postToolUse (additional_context), as for Copilot.
+    const cAfter = (pre) => cursor("post-tool-use.sh", { ...pre, hook_event_name: "postToolUse", tool_output: "{}" });
+    const c1 = cEdit({ file_path: join(search, "src/auth.py"), old_string: "def login(user, password):", new_string: "x" }, "c1");
+    const cHard = cursor("pre-tool-use.sh", c1);
+    assert(cHard?.permission === "ask" && /billing/.test(cHard.user_message) && /billing/.test(cHard.agent_message), "Cursor: an edit on another agent's lines asks, and tells the agent why");
+    const cHardAfter = cAfter(c1);
+    assert(/strict=False/.test(cHardAfter?.additional_context || "") && cAfter(c1) === null, "Cursor: right after the edit, the agent gets billing's diff, once");
     const cWhole = cursor("pre-tool-use.sh", cEdit({ path: join(search, "src/auth.py"), contents: "x" }, "c2"));
     assert(cWhole?.permission === "ask", "Cursor: rewriting a whole file another agent is changing asks too");
     // Grok Build reports a targeted edit as a Write of the whole file: only the
     // lines that change count, so a change to logout() is a note, not a question.
     const logoutOnly = auth.replace("    user.session = None", "    user.session = None\n    user.token = None");
-    const cElsewhere = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), content: logoutOnly }, "c8"));
-    assert(cElsewhere?.permission === "allow" && /different part of the file/.test(cElsewhere.agent_message), "Cursor: a whole-file Write that only changes lines away from billing's is a note, not a question");
-    const cSoft = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), old_string: "    user.session = None", new_string: "x" }, "c3"));
-    assert(cSoft?.permission === "allow" && /different part of the file/.test(cSoft.agent_message), "Cursor: an edit elsewhere in the file is a note for the agent, not a question");
+    const c8 = cEdit({ file_path: join(search, "src/auth.py"), content: logoutOnly }, "c8");
+    assert(cursor("pre-tool-use.sh", c8) === null && /different part of the file/.test(cAfter(c8)?.additional_context || ""), "Cursor: a whole-file Write that only changes lines away from billing's is a note after the edit, not a question");
+    const c3 = cEdit({ file_path: join(search, "src/auth.py"), old_string: "    user.session = None", new_string: "x" }, "c3");
+    assert(cursor("pre-tool-use.sh", c3) === null && /different part of the file/.test(cAfter(c3)?.additional_context || ""), "Cursor: an edit elsewhere in the file is a note for the agent after the edit, not a question");
     const cUnplaced = cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py"), code_edit: "# ... existing code ...\nx = 1" }, "c4"));
-    assert(cUnplaced?.permission === "allow", "Cursor: an edit that cannot be placed on lines never asks");
+    assert(cUnplaced === null || cUnplaced.permission !== "ask", "Cursor: an edit that cannot be placed on lines never asks");
     assert(cursor("pre-tool-use.sh", cEdit({ file_path: join(search, "src/auth.py") }, "c5", "Read")) === null, "Cursor: reading a file is not an edit");
     const cBrief = cursor("session-start.sh", { hook_event_name: "sessionStart", conversation_id: "c6", workspace_roots: [search] });
     assert(cBrief?.additional_context?.includes("`billing`"), "Cursor: a new session starts knowing what billing is changing");

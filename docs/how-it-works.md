@@ -106,7 +106,7 @@ Every connector writes what its worktree needs to know into
 | `state.json` | everything else: who, which lines, diff excerpts, the definitions other agents are re-signing (`symbols`), and the connector's pid | the slow path, the briefing |
 | `root` | the worktree this mirror belongs to | the gate, for hooks not run inside it (Cursor, Copilot) |
 | `seen.json`, `events.jsonl` | which notes were already given; a local log | the hooks |
-| `pending.json` | notes held until after the edit, for agents whose pre-edit hook cannot pass text (Copilot); each taken once, kept 10 minutes at most | the post-edit hook |
+| `pending.json` | notes held until after the edit, for agents whose pre-edit hook cannot pass a note (Copilot, Grok Build); each taken once, kept 10 minutes at most | the post-edit hook |
 
 A connector removes `state.json` and the gate files when it stops, and the hooks
 ignore a `state.json` whose connector process is gone (killed, crashed). Stale data
@@ -144,10 +144,10 @@ which is nearly always. Only on a match does it start Node (`pre-edit.js`):
 **Other agents** call the same scripts through wrappers (`hooks/cursor/`,
 `hooks/copilot/`, `hooks/codex/`) that set `AHEAD_AGENT`.
 [`hooks/agents.js`](../hooks/agents.js) translates that agent's input into the shape
-above and the verdict back into its format: for Cursor, `permission` with
-`agent_message` and `user_message`; for Copilot, `permissionDecision` before the edit
-and the note after it (`hooks/post-edit.sh`); for Codex, `additionalContext` and a
-`systemMessage`. See [agents.md](agents.md).
+above and the verdict back into its format: for Cursor (Grok Build), `permission:
+"ask"` with `agent_message` and `user_message` before the edit and the note after it
+(`hooks/post-edit.sh`); for Copilot, `permissionDecision` before the edit and the note
+after it; for Codex, `additionalContext` and a `systemMessage`. See [agents.md](agents.md).
 
 Every hook exits 0 on every path, including errors. A coordination tool must never be
 the reason someone can't edit their own file.

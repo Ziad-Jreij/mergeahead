@@ -543,7 +543,7 @@ async function doctor() {
     problems++;
     bad("no agent is set up to receive warnings", "Run once: ahead init (Claude Code), or ahead init --agent cursor, codex or copilot");
   }
-  const scripts = ["hooks/pre-edit.sh", "hooks/session-start.sh", "hooks/post-edit.sh", "hooks/cursor/pre-tool-use.sh", "hooks/cursor/session-start.sh",
+  const scripts = ["hooks/pre-edit.sh", "hooks/session-start.sh", "hooks/post-edit.sh", "hooks/cursor/pre-tool-use.sh", "hooks/cursor/post-tool-use.sh", "hooks/cursor/session-start.sh",
     "hooks/copilot/pre-tool-use.sh", "hooks/copilot/post-tool-use.sh", "hooks/copilot/session-start.sh",
     "hooks/codex/pre-tool-use.sh", "hooks/codex/session-start.sh"];
   const broken = scripts.filter((f) => !hookOk(join(ROOT, f)));

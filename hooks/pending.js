@@ -5,7 +5,9 @@
 // postToolUse hook can (additionalContext). So when the pre-edit check has a
 // note for a Copilot agent (another agent is in this file, a call to code
 // another agent is re-signing), it is kept here under the tool call's key and
-// handed over by hooks/post-edit.js right after the edit.
+// handed over by hooks/post-edit.js right after the edit. Grok Build (Cursor)
+// works the same way: a note sent with its preToolUse "allow" never reached the
+// agent in a live test, while postToolUse's additional_context is documented.
 //
 // One small JSON file per mirror (pending.json), deleted once empty so the
 // post-edit shell gate stays a single glob that finds nothing. Entries expire

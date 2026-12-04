@@ -122,8 +122,9 @@ installed command ends in `|| true`.
 
 ## When the agent cannot read a note before the edit
 
-Copilot's preToolUse output is a permission decision and nothing else. For an agent
-like that, `contextBeforeEdit()` in [`agents.js`](agents.js) is false: `pre-edit.js`
+Copilot's preToolUse output is a permission decision and nothing else, and Grok Build
+dropped a note sent with an edit it let through (`agent_message` is documented only
+for edits it refuses). For agents like these, `contextBeforeEdit()` in [`agents.js`](agents.js) is false: `pre-edit.js`
 still asks on an overlap, but stores the note in the mirror's `pending.json`, keyed by
 the session and tool call. `post-edit.sh` (a one-glob gate, then
 [`post-edit.js`](post-edit.js)) hands it to the agent after the edit and deletes it.

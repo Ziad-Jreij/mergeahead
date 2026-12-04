@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Merge Ahead — after an edit (GitHub Copilot's postToolUse).
+# Merge Ahead — after an edit (postToolUse in GitHub Copilot and Grok Build).
 #
-# Copilot's pre-edit hook cannot pass context to the model, so a note for the
-# agent is held until the edit has run (hooks/pending.js). Almost always there
+# Their pre-edit hooks cannot pass a note to the model for an edit that goes
+# ahead, so the note is held until the edit has run (hooks/pending.js). Almost always there
 # is none: one glob, no process started. Exit 0 on every path.
 
 set -u

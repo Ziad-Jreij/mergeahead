@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Grok Build (formerly Cursor): notes now reach the agent.** In a live test, Grok
+  Build dropped the note Merge Ahead sent with an edit it let through (another agent in
+  the same file, a call to code someone is re-signing). `ahead init --agent cursor` now
+  also installs a postToolUse hook that hands the note over right after the edit. An
+  overlap still asks before it. Run `ahead init --agent cursor` again to add it.
 - A Copilot CLI or Grok Build started from an editor's terminal is no longer mistaken
   for Claude Code. IDE extensions set `CLAUDECODE` in their terminals, and Merge Ahead
   used it to recognise Claude Code, so with both `ahead init` and
